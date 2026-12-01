@@ -425,7 +425,7 @@ const itemsController = {
       const anneeRaw = (req.query.annee || '').trim();
       const annee    = anneeRaw && anneeRaw !== 'all' && /^\d{4}$/.test(anneeRaw) ? parseInt(anneeRaw, 10) : null;
 
-      const SORT_COLS = new Set(['item_id','titre_document','formulaire_type','priorite_demande','precision_demande','isbn_issn','demandeur','bibliotheque','fonds_budgetaire','statut_bibliotheque','statut_acq','suivi_acq','date_creation','date_modification']);
+      const SORT_COLS = new Set(['item_id','titre_document','formulaire_type','priorite_demande','precision_demande','isbn_issn','demandeur','bibliotheque','fonds_budgetaire','statut_bibliotheque','statut_acq','suivi_acq','note_dtdm','catalogue','date_creation','date_modification']);
       // "defaut" (ou sort absent) : tri multi-critères (voir orderClause plus bas) plutôt
       // qu'un simple tri par colonne — appliqué uniquement à l'arrivée sur la page, avant
       // qu'un clic sur un en-tête de colonne ne remplace ce tri par un tri simple.
