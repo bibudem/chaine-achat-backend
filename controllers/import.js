@@ -587,6 +587,7 @@ function buildBaseData(row, formulaireType) {
     prix_devise_originale:        parseNombre(premierSegment(row['prix_devise_originale'])),
     personne_a_aviser_nom:        row['personne_a_aviser_nom']       || null,
     personne_a_aviser_courriel:   row['personne_a_aviser_courriel']  || null,
+    personne_aviser_disponible:   row['personne_aviser_disponible']  || null,
     source_information:           row['source_information']          || null,
     note_commentaire:             row['note_commentaire']            || null,
     creation_notice_dtdm:         parseBool(row['creation_notice_dtdm']),
@@ -670,7 +671,7 @@ const IMPORT_CONFIGS = {
       'id_ressource', 'projets_speciaux', 'format_pret_numerique',
       'type_monographie', 'format_electronique',
       'reserve_cours', 'reserve_cours_sigle', 'reserve_cours_session', 'reserve_cours_enseignant',
-      'bordereau_imprime', 'quantite', 'usager_aviser_reservation', 'usager_aviser_activation'
+      'bordereau_imprime', 'quantite', 'personne_aviser_disponible', 'usager_aviser_reservation', 'usager_aviser_activation'
     ],
     buildSpecificData: (row) => ({
       id_ressource:             row['id_ressource']             || null,
@@ -698,7 +699,7 @@ const IMPORT_CONFIGS = {
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'projet_special',
       'date_debut_abonnement', 'type_monographie',
-      'usager_aviser_reservation', 'usager_aviser_activation'
+      'personne_aviser_disponible', 'usager_aviser_reservation', 'usager_aviser_activation'
     ],
     buildSpecificData: (row) => ({
       date_debut_abonnement:     row['date_debut_abonnement']     || null,
@@ -718,7 +719,7 @@ const IMPORT_CONFIGS = {
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'projet_special',
       'precision_demande', 'numero_oclc', 'periode_couverte',
-      'usager_aviser_activation'
+      'personne_aviser_disponible', 'usager_aviser_activation'
     ],
     // « Date de début d'abonnement » n'existe plus pour ce formulaire (redondante avec
     // Période / volumaison) : une colonne date_debut_abonnement d'un fichier Mentor est
