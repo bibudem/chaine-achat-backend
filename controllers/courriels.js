@@ -65,7 +65,7 @@ const CourrielsController = {
    *  appel n8n (webhook statut-decision) par destinataire coché. */
   async envoyerDecision(req, res) {
     const b = req.body || {};
-    // Au plus 10 destinataires (la page en propose 4) ; entrées mal formées ignorées.
+    // Au plus 10 destinataires (la page en propose 5) ; entrées mal formées ignorées.
     const destinataires = (Array.isArray(b.destinataires) ? b.destinataires : [])
       .filter(d => d && typeof d === 'object').slice(0, 10);
     const itemId    = entierOuNull(b.item_id);
