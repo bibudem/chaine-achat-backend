@@ -38,6 +38,7 @@ const utilisateursRoutes     = loadModule('./routes/utilisateurs',    'Routes ut
 const fondsBudgetairesRoutes = loadModule('./routes/fonds-budgetaires', 'Routes fonds-budgetaires');
 const bibliothequesRoutes    = loadModule('./routes/bibliotheques',    'Routes bibliotheques');
 const courrielsRoutes        = loadModule('./routes/courriels',        'Routes courriels');
+const preferencesRoutes      = loadModule('./routes/preferences',      'Routes preferences');
 const validationMiddleware  = loadModule('./middleware/validation.middleware', 'Middleware validation');
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -104,6 +105,7 @@ app.use('/utilisateurs', utilisateursRoutes);
 app.use('/fonds-budgetaires', fondsBudgetairesRoutes);
 app.use('/bibliotheques', bibliothequesRoutes);
 app.use('/courriels', courrielsRoutes);
+app.use('/preferences', preferencesRoutes);
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
    ROUTE RACINE

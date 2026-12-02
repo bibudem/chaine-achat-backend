@@ -388,7 +388,9 @@ const itemsController = {
     try {
       console.log('➡️ GET /api/items/all');
 
-      const limit  = Math.min(Math.max(parseInt(req.query.limit)  || 50, 1), 200);
+      // Export Excel de Rechercher (export=1) : tous les résultats filtrés d'un coup, plafonnés.
+      const limitMax = req.query.export === '1' ? 5000 : 200;
+      const limit  = Math.min(Math.max(parseInt(req.query.limit)  || 50, 1), limitMax);
       const offset = Math.max(parseInt(req.query.offset) || 0, 0);
 
       // Filtres à une ou plusieurs valeurs (paramètre répété : ?bibliotheque=a&bibliotheque=b,
