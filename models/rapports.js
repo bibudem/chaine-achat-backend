@@ -219,6 +219,8 @@ async function rapportDetaille(filters = {}, limit = 100, offset = 0) {
       ptn.reference_tipasa,
       ptn.gobi_vu_format_numerique,
       ptn.gobi_version_moins_365_usd,
+      -- Lu par to_jsonb : pas d'erreur si la colonne n'est pas encore créée
+      to_jsonb(ptn)->>'libraires_version_moins_500_cad' AS libraires_version_moins_500_cad,
 
       -- Requête ACQ Accessibilité
       racq.reference_usager,

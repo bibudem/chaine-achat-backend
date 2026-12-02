@@ -740,13 +740,14 @@ const IMPORT_CONFIGS = {
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, 'projet_special',
       'type_demande_peb', 'reference_tipasa',
-      'gobi_vu_format_numerique', 'gobi_version_moins_365_usd', 'acq_responsable_courriel'
+      'gobi_vu_format_numerique', 'gobi_version_moins_365_usd', 'libraires_version_moins_500_cad', 'acq_responsable_courriel'
     ],
     buildSpecificData: (row) => ({
       type_demande_peb:           row['type_demande_peb']           || null,
       reference_tipasa:           row['reference_tipasa']           || null,
       gobi_vu_format_numerique:   row['gobi_vu_format_numerique']   || null,
       gobi_version_moins_365_usd: row['gobi_version_moins_365_usd'] || null,
+      libraires_version_moins_500_cad: row['libraires_version_moins_500_cad'] || null,
       acq_responsable_courriel:   row['acq_responsable_courriel']   || null,
     })
   },
