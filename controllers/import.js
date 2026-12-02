@@ -482,8 +482,8 @@ async function upsertRow(client, row, formulaireType, config) {
 // chaque colonne — ex. fonds_budgetaire = "PE-034;PE-028", prix_cad = "20;15". Une
 // cellule sans ";" reste une simple valeur unique (comportement à 1 fonds inchangé).
 // Un segment n'est retenu que si fonds_budgetaire/prix_cad/devise_originale/
-// prix_devise_originale sont TOUS renseignés à cette position ; pourcentage reste
-// purement informatif (comme dans les formulaires web — non bloquant). Ne renvoie un
+// prix_devise_originale sont TOUS renseignés à cette position ; le pourcentage est calculé
+// à partir de prix_cad (comme dans les formulaires web). Ne renvoie un
 // tableau que s'il y a un vrai partage (≥ 2 segments valides au total), sinon
 // undefined, pour ne pas créer de ligne dans tbl_items_fonds quand un seul fonds
 // suffit (voir models/items-fonds.js : remplacerRepartition ne fait rien avec < 2
@@ -505,14 +505,31 @@ function premierSegment(val) {
   return segments.length ? segments[0] : null;
 }
 
+/** Pourcentages entiers à partir des prix CAD : part de chaque prix dans le total, arrondie à
+ *  l'entier inférieur (minimum 1 %, une ligne à 0 % serait écartée par remplacerRepartition),
+ *  puis le reste réparti sur les plus grandes fractions pour que le total fasse 100. Prix
+ *  manquant ou nul : répartition égale (même arrondi). */
+function calculerPourcentages(prix) {
+  const valeurs = prix.map(p => Number(p));
+  const base  = valeurs.every(v => v > 0) ? valeurs : valeurs.map(() => 1);
+  const total = base.reduce((s, v) => s + v, 0);
+  const bruts = base.map(v => (v / total) * 100);
+  const res   = bruts.map(b => Math.max(1, Math.floor(b)));
+  let reste   = 100 - res.reduce((s, v) => s + v, 0);
+  const ordre = bruts.map((_, i) => i)
+    .sort((a, b) => (bruts[b] - Math.floor(bruts[b])) - (bruts[a] - Math.floor(bruts[a])));
+  for (let k = 0; reste > 0; k++, reste--) res[ordre[k % ordre.length]]++;
+  while (reste < 0) { res[res.indexOf(Math.max(...res))]--; reste++; }
+  return res;
+}
+
 function buildFondsRepartition(row) {
   const fondsArr  = decouperColonne(row['fonds_budgetaire']);
   const prixArr   = decouperColonne(row['prix_cad']);
   const deviseArr = decouperColonne(row['devise_originale']);
   const prixDevArr = decouperColonne(row['prix_devise_originale']);
-  const pctArr    = decouperColonne(row['pourcentage']);
 
-  const nbSegments = Math.max(fondsArr.length, prixArr.length, deviseArr.length, prixDevArr.length, pctArr.length);
+  const nbSegments = Math.max(fondsArr.length, prixArr.length, deviseArr.length, prixDevArr.length);
   if (nbSegments < 2) return undefined;
 
   const lignes = [];
@@ -527,19 +544,14 @@ function buildFondsRepartition(row) {
       prix_cad:              parseNombre(prix_cad),
       devise_originale,
       prix_devise_originale: parseNombre(prix_devise_originale),
-      pourcentage:           pctArr[i] ? parseNombre(pctArr[i]) : null,
     });
   }
   if (lignes.length < 2) return undefined;
 
-  // tbl_items_fonds.pourcentage est NOT NULL (voir sql/items_fonds.sql) et
-  // remplacerRepartition() rejette toute ligne avec pourcentage <= 0/null — un segment
-  // pourcentage laissé vide dans le fichier Excel ferait donc disparaître ce fonds de la
-  // répartition (pas juste son pourcentage). Valeur de repli : répartition égale entre les
-  // fonds dont le pourcentage n'a pas été renseigné.
-  lignes.forEach(l => {
-    if (l.pourcentage == null) l.pourcentage = Math.round((100 / lignes.length) * 100) / 100;
-  });
+  // Pourcentages calculés à partir des prix CAD (même règle que le formulaire,
+  // FondsRepartitionComponent.calculerPourcentages) : entiers, minimum 1 %, total 100.
+  const pcts = calculerPourcentages(lignes.map(l => l.prix_cad));
+  lignes.forEach((l, i) => { l.pourcentage = pcts[i]; });
 
   return lignes;
 }
@@ -639,10 +651,10 @@ const COMMON_REQUIRED = ['titre_document', 'demandeur', 'bibliotheque', 'isbn_is
 // Colonne optionnelle pour répartir un item entre plusieurs fonds budgétaires (fonds
 // partagés) — voir buildFondsRepartition. Pas de colonnes numérotées : fonds_budgetaire/
 // prix_cad/devise_originale/prix_devise_originale (déjà dans COMMON_HEADERS) acceptent
-// plusieurs valeurs séparées par ";" dans la même cellule ; pourcentage est la seule
-// colonne réellement nouvelle. Réservée aux 3 formulaires qui supportent le partage
+// plusieurs valeurs séparées par ";" dans la même cellule ; le pourcentage est calculé à
+// partir de prix_cad (pas de colonne). Réservé aux 3 formulaires qui supportent le partage
 // (Nouvel achat unique, Nouvel abonnement, Modification et CCOL).
-const FONDS_PARTAGES_HEADERS = ['pourcentage'];
+const FONDS_PARTAGES_HEADERS = [];
 
 const IMPORT_CONFIGS = {
 
