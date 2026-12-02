@@ -391,29 +391,33 @@ const itemsController = {
       const limit  = Math.min(Math.max(parseInt(req.query.limit)  || 50, 1), 200);
       const offset = Math.max(parseInt(req.query.offset) || 0, 0);
 
+      // Filtres à une ou plusieurs valeurs (paramètre répété : ?bibliotheque=a&bibliotheque=b,
+      // filtres à choix multiples de Rechercher) — toujours une liste, vide = pas de filtre.
+      const liste = v => (Array.isArray(v) ? v : [v]).map(x => String(x ?? '').trim()).filter(Boolean);
+
       const search           = (req.query.search           || '').trim();
-      const bibliotheque     = (req.query.bibliotheque     || '').trim();
-      const statut           = (req.query.statut           || '').trim();
+      const bibliotheques    = liste(req.query.bibliotheque);
+      const statuts          = liste(req.query.statut);
       const statut_bibliotheque = (req.query.statut_bibliotheque || '').trim();
-      const suivi_acq        = (req.query.suivi_acq        || '').trim();
+      const suivis           = liste(req.query.suivi_acq);
       // Demandeur exact (lien « Top demandeurs » du tableau de bord).
       const demandeur        = (req.query.demandeur        || '').trim();
       // Demande soumise aux ACQ : un statut/suivi ACQ vide vaut la valeur par défaut — même
       // règle que les compteurs du tableau de bord (models/home.js, ReponsesModel.getPending).
       const soumiseAcq       = statut_bibliotheque === 'Soumettre aux ACQ';
-      const formulaire_type  = (req.query.formulaire_type  || '').trim();
+      const formulaireTypes  = liste(req.query.formulaire_type);
       // Plusieurs fonds possibles, séparés par des virgules (filtre à choix multiples).
       const fondsListe       = String(req.query.fonds_budgetaire || '').split(',').map(f => f.trim()).filter(Boolean);
-      const priorite_demande = (req.query.priorite_demande || '').trim();
+      const priorites        = liste(req.query.priorite_demande);
       // Précision de la demande (« Type de demande ») — Modification et CCOL seulement,
       // stockée dans tbl_modification_ccol.
-      const precision_demande = (req.query.precision_demande || '').trim();
+      const precisions       = liste(req.query.precision_demande);
       // Type de document = tbl_items.categorie_document (Monographie, Périodique…).
-      const categorie_document = (req.query.categorie_document || '').trim();
+      const categories       = liste(req.query.categorie_document);
       // Type de monographie — stocké dans les tables propres à Nouvel abonnement, Nouvel
       // achat unique, PEB Tipasa numérique et Requête ACQ Accessibilité (même regroupement
       // que models/rapports.js).
-      const type_monographie = (req.query.type_monographie || '').trim();
+      const typesMonographie = liste(req.query.type_monographie);
       // Filtre "Voir les items importés" depuis le résultat/registre d'un import en lot
       // (voir controllers/import.js, colonne tbl_items.import_log_id).
       const importLogIdRaw = (req.query.import_log_id || '').trim();
@@ -449,24 +453,24 @@ const itemsController = {
         const i = params.length;
         conditions.push(`(titre_document ILIKE $${i} OR isbn_issn ILIKE $${i} OR demandeur ILIKE $${i} OR editeur ILIKE $${i} OR CAST(item_id AS TEXT) LIKE $${i})`);
       }
-      if (bibliotheque) {
-        params.push(bibliotheque);
-        conditions.push(`bibliotheque = $${params.length}`);
+      if (bibliotheques.length) {
+        params.push(bibliotheques);
+        conditions.push(`bibliotheque = ANY($${params.length})`);
       }
       if (statut_bibliotheque) {
         params.push(statut_bibliotheque);
         conditions.push(`statut_bibliotheque = $${params.length}`);
       }
-      if (statut) {
-        params.push(statut);
+      if (statuts.length) {
+        params.push(statuts);
         const i = params.length;
-        const vide = soumiseAcq && statut === 'En attente' ? ` OR statut_acq IS NULL OR statut_acq = ''` : '';
-        conditions.push(`(statut_bibliotheque = $${i} OR statut_acq = $${i}${vide})`);
+        const vide = soumiseAcq && statuts.includes('En attente') ? ` OR statut_acq IS NULL OR statut_acq = ''` : '';
+        conditions.push(`(statut_bibliotheque = ANY($${i}) OR statut_acq = ANY($${i})${vide})`);
       }
-      if (suivi_acq) {
-        params.push(suivi_acq);
-        const vide = soumiseAcq && suivi_acq === 'En attente de traitement' ? ` OR suivi_acq IS NULL OR suivi_acq = ''` : '';
-        conditions.push(`(suivi_acq = $${params.length}${vide})`);
+      if (suivis.length) {
+        params.push(suivis);
+        const vide = soumiseAcq && suivis.includes('En attente de traitement') ? ` OR suivi_acq IS NULL OR suivi_acq = ''` : '';
+        conditions.push(`(suivi_acq = ANY($${params.length})${vide})`);
       }
       if (demandeur) {
         params.push(demandeur);
@@ -478,9 +482,9 @@ const itemsController = {
         if (v === 'vide')   conditions.push(`NULLIF(TRIM(${col}), '') IS NULL`);
         if (v === 'rempli') conditions.push(`NULLIF(TRIM(${col}), '') IS NOT NULL`);
       }
-      if (formulaire_type) {
-        params.push(formulaire_type);
-        conditions.push(`formulaire_type = $${params.length}`);
+      if (formulaireTypes.length) {
+        params.push(formulaireTypes);
+        conditions.push(`formulaire_type = ANY($${params.length})`);
       }
       if (fondsListe.length) {
         // Fonds principal (tbl_items) ou l'un des fonds d'une répartition (tbl_items_fonds).
@@ -488,26 +492,26 @@ const itemsController = {
         const i = params.length;
         conditions.push(`(fonds_budgetaire = ANY($${i}) OR item_id IN (SELECT item_id FROM tbl_items_fonds WHERE fonds_budgetaire = ANY($${i})))`);
       }
-      if (precision_demande) {
-        params.push(precision_demande);
-        conditions.push(`item_id IN (SELECT item_id FROM tbl_modification_ccol WHERE precision_demande = $${params.length})`);
+      if (precisions.length) {
+        params.push(precisions);
+        conditions.push(`item_id IN (SELECT item_id FROM tbl_modification_ccol WHERE precision_demande = ANY($${params.length}))`);
       }
-      if (priorite_demande) {
-        params.push(priorite_demande);
-        conditions.push(`priorite_demande = $${params.length}`);
+      if (priorites.length) {
+        params.push(priorites);
+        conditions.push(`priorite_demande = ANY($${params.length})`);
       }
-      if (categorie_document) {
-        params.push(categorie_document);
-        conditions.push(`categorie_document = $${params.length}`);
+      if (categories.length) {
+        params.push(categories);
+        conditions.push(`categorie_document = ANY($${params.length})`);
       }
-      if (type_monographie) {
-        params.push(type_monographie);
+      if (typesMonographie.length) {
+        params.push(typesMonographie);
         const i = params.length;
         conditions.push(`item_id IN (
-          SELECT item_id FROM tbl_nouvel_abonnement   WHERE type_monographie = $${i}
-          UNION SELECT item_id FROM tbl_nouvel_achat_unique WHERE type_monographie = $${i}
-          UNION SELECT item_id FROM tbl_peb_tipasa_numerique WHERE type_monographie = $${i}
-          UNION SELECT item_id FROM tbl_requete_acq         WHERE type_monographie = $${i})`);
+          SELECT item_id FROM tbl_nouvel_abonnement   WHERE type_monographie = ANY($${i})
+          UNION SELECT item_id FROM tbl_nouvel_achat_unique WHERE type_monographie = ANY($${i})
+          UNION SELECT item_id FROM tbl_peb_tipasa_numerique WHERE type_monographie = ANY($${i})
+          UNION SELECT item_id FROM tbl_requete_acq         WHERE type_monographie = ANY($${i}))`);
       }
       if (importLogId) {
         params.push(importLogId);
