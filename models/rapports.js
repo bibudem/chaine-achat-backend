@@ -203,6 +203,8 @@ async function rapportDetaille(filters = {}, limit = 100, offset = 0) {
       nau.projets_speciaux,
       nau.format_electronique,
       nau.quantite,
+      -- Lu par to_jsonb : pas d'erreur si la colonne n'est pas encore créée
+      to_jsonb(nau)->>'prix_unitaire_devise' AS prix_unitaire_devise,
       nau.reserve_cours_session,
       nau.reserve_cours_enseignant,
 

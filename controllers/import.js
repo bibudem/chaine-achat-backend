@@ -671,7 +671,7 @@ const IMPORT_CONFIGS = {
       'id_ressource', 'projets_speciaux', 'format_pret_numerique',
       'type_monographie', 'format_electronique',
       'reserve_cours', 'reserve_cours_sigle', 'reserve_cours_session', 'reserve_cours_enseignant',
-      'bordereau_imprime', 'quantite', 'personne_aviser_disponible', 'usager_aviser_reservation', 'usager_aviser_activation'
+      'bordereau_imprime', 'quantite', 'prix_unitaire_devise', 'personne_aviser_disponible', 'usager_aviser_reservation', 'usager_aviser_activation'
     ],
     buildSpecificData: (row) => ({
       id_ressource:             row['id_ressource']             || null,
@@ -684,6 +684,7 @@ const IMPORT_CONFIGS = {
       reserve_cours_enseignant: row['reserve_cours_enseignant'] || null,
       bordereau_imprime:        row['bordereau_imprime']        || null,
       quantite:                 row['quantite'] ? parseInt(row['quantite'], 10) : null,
+      prix_unitaire_devise:     parseNombre(row['prix_unitaire_devise']),
       usager_aviser_reservation: row['usager_aviser_reservation'] || null,
       usager_aviser_activation:  row['usager_aviser_activation']  || null,
     })
