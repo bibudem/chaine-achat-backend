@@ -188,7 +188,7 @@ const ReponsesModel = {
 
     const { rows } = await pool.query(
       `SELECT r.id, r."dateA", r.usager_nom, r.usager_courriel, r.usager_statut, r.reponses,
-              r.tri_statut, r.tri_commentaire, r.tri_par, r.tri_par_nom, r.tri_date,
+              r.tri_statut, r.tri_commentaire, to_jsonb(r)->>'tri_raison_refus' AS tri_raison_refus, r.tri_par, r.tri_par_nom, r.tri_date,
               r.item_id_cree,
               COALESCE(i.statut_bibliotheque, r.reponses->>'statut_bibliotheque') AS statut_bibliotheque,
               i.suivi_acq,
@@ -215,12 +215,17 @@ const ReponsesModel = {
     return rows[0].total;
   },
 
-  // Décision de tri. La condition tri_statut = 'a_trier' rend l'opération atomique : si deux
-  // membres de l'équipe décident en même temps, seul le premier l'emporte — le second reçoit
-  // la décision déjà prise (voir le contrôleur, qui répond alors 409).
-  // « Suggestion d'achat transmise en bibliothèque » : cochée automatiquement dès qu'une
-  // décision (Oui ou Non) est rendue — modifiable ensuite (équipe de tri, Admin).
-  async decisionTri({ id, decision, commentaire, par, parNom, techdocTriNotes, majSuiviTri = true }) {
+  // Décision de tri. Première décision : la condition tri_statut = 'a_trier' la rend atomique
+  // (deux membres en même temps : seul le premier l'emporte, le second reçoit 409). Avis modifié
+  // (modifier = true) : permis tant que la suggestion n'est pas soumise aux ACQ.
+  // « Transmise en bibliothèque » : cochée à la première décision seulement (modifiable ensuite
+  // par l'équipe de tri et les Admin).
+  async decisionTri({ id, decision, raison, commentaire, par, parNom, techdocTriNotes, majSuiviTri = true, modifier = false }) {
+    // Raison du refus : enregistrée seulement si la colonne existe (migration tri_raison_refus) ;
+    // le paramètre $9 n'est envoyé que s'il est utilisé dans la requête.
+    const avecRaison = (await getTableColumns('tbl_reponses')).has('tri_raison_refus');
+    const params = [id, decision, commentaire, par, parNom, techdocTriNotes || null, !!majSuiviTri, !!modifier];
+    if (avecRaison) params.push(decision === 'refuse' ? (raison || null) : null);
     const { rows } = await pool.query(
       `UPDATE tbl_reponses
           SET tri_statut      = $2,
@@ -228,15 +233,21 @@ const ReponsesModel = {
               tri_par         = $4,
               tri_par_nom     = $5,
               tri_date        = NOW(),
+              ${avecRaison ? 'tri_raison_refus = $9,' : ''}
               -- Notes TechDoc : mises à jour seulement par l'équipe de tri ($7), sinon conservées.
               reponses        = reponses::jsonb
-                                || jsonb_build_object('techdoc_suggestion_transmise', true)
+                                || CASE WHEN tri_statut = 'a_trier'
+                                        THEN jsonb_build_object('techdoc_suggestion_transmise', true)
+                                        ELSE '{}'::jsonb END
                                 || CASE WHEN $7::boolean THEN jsonb_build_object('techdoc_tri_notes', $6::text)
                                         ELSE '{}'::jsonb END
         WHERE id = $1
-          AND tri_statut = 'a_trier'
+          AND (tri_statut = 'a_trier'
+               OR ($8::boolean AND tri_statut IN ('accepte', 'refuse')
+                   AND reponses->>'statut_bibliotheque' IS DISTINCT FROM 'Soumettre aux ACQ'
+                   AND item_id_cree IS NULL))
         RETURNING id, usager_nom, usager_courriel, reponses, tri_statut, tri_commentaire, tri_par_nom, tri_date`,
-      [id, decision, commentaire, par, parNom, techdocTriNotes || null, !!majSuiviTri]
+      params
     );
     if (rows[0]) return { updated: rows[0] };
 
@@ -322,7 +333,7 @@ const ReponsesModel = {
               r.statut_approbation, r.courriel_admin,
               r.date_traitement, r.commentaire_admin,
               r.item_id_cree,
-              r.tri_statut, r.tri_commentaire, r.tri_par_nom, r.tri_date,
+              r.tri_statut, r.tri_commentaire, to_jsonb(r)->>'tri_raison_refus' AS tri_raison_refus, r.tri_par_nom, r.tri_date,
               i.suivi_acq,
               -- L'item lié (item_id_cree) peut avoir été supprimé de tbl_items sans que la
               -- réponse le sache : on remonte son existence réelle et son statut_bibliotheque

@@ -156,7 +156,8 @@ const itemsController = {
       // repli de « Modifié le … par » quand l'item n'a pas d'utilisateur_modification.
       const suiviReponse = (await getTableColumns('tbl_reponses')).has('modifie_par_nom');
       const { rows: triRows } = await client.query(
-        `SELECT tri_statut, tri_commentaire, tri_par, tri_par_nom, tri_date,
+        `SELECT tri_statut, tri_commentaire, to_jsonb(tbl_reponses)->>'tri_raison_refus' AS tri_raison_refus,
+                tri_par, tri_par_nom, tri_date,
                 id              AS reponse_id,
                 usager_nom      AS saisie_par_nom,
                 usager_courriel AS saisie_par_courriel,

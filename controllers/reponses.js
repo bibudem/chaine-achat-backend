@@ -16,6 +16,16 @@ const ROLES_TRANSMISE = ['TechDocTri', 'Admin', 'SuperAdmin'];
 // SuperAdmin hérite de tous les accès).
 const ROLES_SUIVI_TRI = ['TechDocTri', 'SuperAdmin'];
 const ROLES_ADMIN     = ['Admin', 'SuperAdmin'];
+// Raisons d'un avis de refus au tri (même liste que RAISONS_REFUS_TRI côté frontend) ; pour
+// « Autres », le commentaire précise la raison et devient obligatoire.
+const RAISONS_REFUS_TRI = [
+  "Catégorie d'usagers : non admissible",
+  "Le montant de l'achat excède 500$",
+  "Document détenu à l'UdeM",
+  "Non disponible pour l'achat",
+  'Autres',
+];
+const RAISON_REFUS_AUTRES = 'Autres';
 // Formulaire réservé à son auteur : pas de modification par un collègue.
 const TYPE_SUGGESTION = "Suggestion d'achat - Usager";
 
@@ -280,7 +290,10 @@ const ReponsesController = {
   async decisionTri(req, res) {
     const { id } = req.params;
     const decision    = req.body?.decision;
+    const raison      = (req.body?.raison || '').trim() || null;
     const commentaire = (req.body?.commentaire || '').trim() || null;
+    // Modification d'un avis déjà rendu (permise tant que la suggestion n'est pas soumise aux ACQ).
+    const modifier    = req.body?.modifier === true;
     // Notes internes de l'équipe TechDoc — saisies en même temps que la décision de tri (voir
     // tri-suggestions.component.ts), reportées dans tbl_reponses.reponses pour suivre la
     // suggestion même si elle n'est pas (encore) matérialisée en item.
@@ -293,8 +306,11 @@ const ReponsesController = {
     if (!['accepte', 'refuse'].includes(decision)) {
       return res.status(400).json({ error: "Décision invalide (attendu : 'accepte' ou 'refuse')." });
     }
-    if (decision === 'refuse' && !commentaire) {
-      return res.status(400).json({ error: 'Un commentaire est obligatoire pour refuser une suggestion.' });
+    if (decision === 'refuse' && !RAISONS_REFUS_TRI.includes(raison)) {
+      return res.status(400).json({ error: 'Choisissez la raison du refus.' });
+    }
+    if (decision === 'refuse' && raison === RAISON_REFUS_AUTRES && !commentaire) {
+      return res.status(400).json({ error: 'Précisez la raison du refus dans le commentaire.' });
     }
     if (commentaire && commentaire.length > 2000) {
       return res.status(400).json({ error: 'Le commentaire ne doit pas dépasser 2000 caractères.' });
@@ -306,13 +322,19 @@ const ReponsesController = {
     try {
       const parNom = `${req.user.prenom || ''} ${req.user.nom || ''}`.trim() || req.user.email;
       const { updated, existant } = await ReponsesModel.decisionTri({
-        id, decision, commentaire, par: req.user.email, parNom,
-        techdocTriNotes, majSuiviTri: suiviTri,
+        id, decision, raison, commentaire, par: req.user.email, parNom,
+        techdocTriNotes, majSuiviTri: suiviTri, modifier,
       });
 
       if (!updated) {
         if (!existant) return res.status(404).json({ error: 'Suggestion introuvable.' });
         if (!existant.tri_statut) return res.status(400).json({ error: "Cette demande n'est pas une suggestion publique." });
+        if (modifier) {
+          return res.status(409).json({
+            error: "L'avis ne peut plus être modifié : la suggestion a été soumise aux ACQ.",
+            tri_statut: existant.tri_statut,
+          });
+        }
         return res.status(409).json({
           error: `Cette suggestion a déjà été traitée${existant.tri_par_nom ? ` par ${existant.tri_par_nom}` : ''}.`,
           tri_statut: existant.tri_statut,
@@ -597,15 +619,15 @@ const ReponsesController = {
       }
 
       // Commentaire de tri pour les ACQ (colonne tri_commentaire, pas dans le JSON) : modifiable
-      // par l'équipe de tri sur une suggestion triée ; obligatoire si l'avis est un refus.
+      // par l'équipe de tri sur une suggestion triée ; obligatoire pour un refus « Autres ».
       let triCommentaire;
       if ('tri_commentaire' in reponses) {
         const brut = reponses.tri_commentaire;
         delete reponses.tri_commentaire;
         if (['accepte', 'refuse'].includes(avant?.tri_statut) && ROLES_SUIVI_TRI.includes(role)) {
           triCommentaire = (typeof brut === 'string' ? brut.trim() : '') || null;
-          if (avant.tri_statut === 'refuse' && !triCommentaire) {
-            return res.status(400).json({ error: 'Un commentaire est obligatoire pour une suggestion refusée.' });
+          if (avant.tri_statut === 'refuse' && avant.tri_raison_refus === RAISON_REFUS_AUTRES && !triCommentaire) {
+            return res.status(400).json({ error: 'Précisez la raison du refus dans le commentaire.' });
           }
           if (triCommentaire && triCommentaire.length > 2000) {
             return res.status(400).json({ error: 'Le commentaire ne doit pas dépasser 2000 caractères.' });
