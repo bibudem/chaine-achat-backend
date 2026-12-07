@@ -2,6 +2,7 @@ const pool = require('../config/postgres.config');
 const PiecesJointesModel = require('./pieces-jointes');
 const ItemsFondsModel = require('./items-fonds');
 const { filterToTableColumns, getTableColumns } = require('../util/db-columns');
+const { STATUT_SUGGESTION_REFUSEE } = require('../util/suggestions');
 
 // ── Helpers internes ──────────────────────────────────────────────────────────
 
@@ -139,28 +140,33 @@ const ReponsesModel = {
   // Liste unique (plus d'onglets côté UI) couvrant tout le cycle de vie d'une suggestion
   // publique, triée par ordre de priorité : à trier d'abord (plus anciennes en premier —
   // premier arrivé, premier servi), puis triées mais pas encore soumises (à compléter), puis
-  // soumises aux ACQ (plus récente décision en premier dans chaque groupe).
-  // La décision de tri (Oui/Non) est un AVIS de l'équipe TechDoc : la décision finale revient
-  // aux ACQ. Une suggestion refusée se complète et se soumet donc comme une acceptée — d'où
-  // 'a_completer'/'soumise' sur les deux décisions ; 'refuse' filtre l'avis lui-même.
-  // `statut` filtre sur l'une de ces quatre catégories ; sans lui, tout le cycle est retourné.
+  // soumises aux ACQ ou fermées au statut « Suggestion refusée » (plus récente décision en
+  // premier dans chaque groupe).
+  // La décision de tri (Oui/Non) est un AVIS : une suggestion refusée peut quand même être
+  // soumise aux ACQ, d'où 'a_completer'/'soumise' sur les deux décisions ; 'refuse' filtre
+  // l'avis lui-même, 'refus_envoye' les suggestions fermées au statut « Suggestion refusée ».
+  // `statut` filtre sur l'une de ces catégories ; sans lui, tout le cycle est retourné.
   // `ordre` ('date_desc' | 'date_asc') remplace cet ordre par un tri sur la date affichée
   // (date du tri, ou date de réception pour une suggestion pas encore triée).
   async findTri({ statut = null, search = null, ordre = null, limit = 20, offset = 0 } = {}) {
     const params     = [];
     const conditions = [`r.tri_statut IN ('a_trier', 'accepte', 'refuse')`];
-    const trieeSql      = `r.tri_statut IN ('accepte', 'refuse')`;
-    const nonSoumiseSql = `COALESCE(i.statut_bibliotheque, r.reponses->>'statut_bibliotheque') IS DISTINCT FROM 'Soumettre aux ACQ'`;
-    const soumiseSql    = `COALESCE(i.statut_bibliotheque, r.reponses->>'statut_bibliotheque') = 'Soumettre aux ACQ'`;
+    const trieeSql       = `r.tri_statut IN ('accepte', 'refuse')`;
+    const statutBibSql   = `COALESCE(i.statut_bibliotheque, r.reponses->>'statut_bibliotheque')`;
+    const soumiseSql     = `${statutBibSql} = 'Soumettre aux ACQ'`;
+    const refusEnvoyeSql = `${statutBibSql} = '${STATUT_SUGGESTION_REFUSEE}'`;
+    const aCompleterSql  = `COALESCE(${statutBibSql}, '') NOT IN ('Soumettre aux ACQ', '${STATUT_SUGGESTION_REFUSEE}')`;
 
     if (statut === 'a_trier') {
       conditions.push(`r.tri_statut = 'a_trier'`);
     } else if (statut === 'refuse') {
       conditions.push(`r.tri_statut = 'refuse'`);
     } else if (statut === 'a_completer') {
-      conditions.push(`${trieeSql} AND ${nonSoumiseSql}`);
+      conditions.push(`${trieeSql} AND ${aCompleterSql}`);
     } else if (statut === 'soumise') {
       conditions.push(`${trieeSql} AND ${soumiseSql}`);
+    } else if (statut === 'refus_envoye') {
+      conditions.push(`${trieeSql} AND ${refusEnvoyeSql}`);
     }
 
     if (search) {
@@ -172,10 +178,10 @@ const ReponsesModel = {
     }
 
     const where = `WHERE ${conditions.join(' AND ')}`;
-    // Priorité : 0 = à trier, 1 = triée (acceptée ou refusée) à compléter, 2 = soumise aux ACQ.
+    // Priorité : 0 = à trier, 1 = à compléter, 2 = soumise aux ACQ ou refus envoyé.
     const priorite = `CASE
          WHEN r.tri_statut = 'a_trier' THEN 0
-         WHEN ${nonSoumiseSql} THEN 1
+         WHEN ${aCompleterSql} THEN 1
          ELSE 2
        END`;
     const dateAffichee = `COALESCE(r.tri_date, r."dateA")`;
@@ -217,7 +223,8 @@ const ReponsesModel = {
 
   // Décision de tri. Première décision : la condition tri_statut = 'a_trier' la rend atomique
   // (deux membres en même temps : seul le premier l'emporte, le second reçoit 409). Avis modifié
-  // (modifier = true) : permis tant que la suggestion n'est pas soumise aux ACQ.
+  // (modifier = true) : permis tant que la suggestion n'est ni soumise aux ACQ ni fermée au
+  // statut « Suggestion refusée ».
   // « Transmise en bibliothèque » : cochée à la première décision seulement (modifiable ensuite
   // par l'équipe de tri et les Admin).
   async decisionTri({ id, decision, raison, commentaire, par, parNom, techdocTriNotes, majSuiviTri = true, modifier = false }) {
@@ -244,7 +251,7 @@ const ReponsesModel = {
         WHERE id = $1
           AND (tri_statut = 'a_trier'
                OR ($8::boolean AND tri_statut IN ('accepte', 'refuse')
-                   AND reponses->>'statut_bibliotheque' IS DISTINCT FROM 'Soumettre aux ACQ'
+                   AND COALESCE(reponses->>'statut_bibliotheque', '') NOT IN ('Soumettre aux ACQ', '${STATUT_SUGGESTION_REFUSEE}')
                    AND item_id_cree IS NULL))
         RETURNING id, usager_nom, usager_courriel, reponses, tri_statut, tri_commentaire, tri_par_nom, tri_date`,
       params
@@ -695,7 +702,8 @@ const ReponsesModel = {
 
   /** Enregistre le contenu d'une demande non soumise ; `modifiePar` = { nom, courriel } de la
    *  personne connectée (l'auteur ou un collègue). Retourne { date_modification }, ou null si
-   *  la demande est introuvable ou déjà soumise aux ACQ.
+   *  la demande est introuvable, déjà soumise aux ACQ, ou une suggestion publique déjà fermée
+   *  au statut « Suggestion refusée ».
    *  Colonnes de suivi (modifie_par_*, date_modification) utilisées seulement si elles existent. */
   async updateReponses(id, reponses, modifiePar = null) {
     const suivi  = (await getTableColumns('tbl_reponses')).has('date_modification');
@@ -714,6 +722,8 @@ const ReponsesModel = {
              WHERE tbl_items.item_id = tbl_reponses.item_id_cree
                AND tbl_items.statut_bibliotheque = 'Soumettre aux ACQ'
           )
+          AND (tri_statut IS NULL
+               OR COALESCE(reponses::jsonb->>'statut_bibliotheque', '') <> '${STATUT_SUGGESTION_REFUSEE}')
         RETURNING ${suivi ? 'date_modification' : 'NULL::timestamp AS date_modification'}`,
       params
     );
@@ -856,10 +866,12 @@ const ReponsesModel = {
       conditions.push(`type_formulaire <> 'Suggestion d''achat - Usager'`);
     }
 
-    // Suggestions publiques pas encore triées par l'équipe TechDoc : pas encore entrées dans
-    // le circuit des demandes, voir findTri. Refusées au tri : simple avis, elles poursuivent
-    // le circuit comme les acceptées (décision finale aux ACQ).
-    conditions.push(`(tri_statut IS NULL OR tri_statut IN ('accepte', 'refuse'))`);
+    // Suggestions publiques pas encore triées, ou fermées au statut « Suggestion refusée » : hors
+    // du circuit des demandes (voir findTri). Un refus au tri n'est qu'un avis : la suggestion
+    // poursuit le circuit tant qu'elle n'est pas fermée.
+    conditions.push(`(tri_statut IS NULL
+                      OR (tri_statut IN ('accepte', 'refuse')
+                          AND statut_bibliotheque IS DISTINCT FROM '${STATUT_SUGGESTION_REFUSEE}'))`);
 
     const where = `WHERE ${conditions.join(' AND ')}`;
     // Dernière modification (collaboration) : colonnes présentes seulement après la migration.

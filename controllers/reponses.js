@@ -3,9 +3,8 @@ const { ROLES_PERSONNEL } = require('../middleware/jwt.middleware');
 const { publicError } = require('../util/errors');
 const config         = require('../config/config');
 const { posterN8n, notifierEvenement } = require('../util/notifications-n8n');
-
-// Statut par défaut d'une suggestion envoyée par la communauté UdeM (/suggestion-public).
-const STATUT_SUGGESTION_RECUE = 'Suggestion d’achat reçue';
+const { STATUT_SUGGESTION_RECUE, STATUT_SUGGESTION_REFUSEE,
+        RAISON_REFUS_AUTRE, RAISONS_REFUS_TRI } = require('../util/suggestions');
 
 // Compléter une suggestion publique et la soumettre aux ACQ : équipe de tri + Admin.
 const ROLES_COMPLETER_SUGGESTION = ['TechDocTri', 'Admin', 'SuperAdmin'];
@@ -16,18 +15,16 @@ const ROLES_TRANSMISE = ['TechDocTri', 'Admin', 'SuperAdmin'];
 // SuperAdmin hérite de tous les accès).
 const ROLES_SUIVI_TRI = ['TechDocTri', 'SuperAdmin'];
 const ROLES_ADMIN     = ['Admin', 'SuperAdmin'];
-// Raisons d'un avis de refus au tri (même liste que RAISONS_REFUS_TRI côté frontend) ; pour
-// « Autres », le commentaire précise la raison et devient obligatoire.
-const RAISONS_REFUS_TRI = [
-  "Catégorie d'usagers : non admissible",
-  "Le montant de l'achat excède 500$",
-  "Document détenu à l'UdeM",
-  "Non disponible pour l'achat",
-  'Autres',
-];
-const RAISON_REFUS_AUTRES = 'Autres';
 // Formulaire réservé à son auteur : pas de modification par un collègue.
 const TYPE_SUGGESTION = "Suggestion d'achat - Usager";
+
+const ERREUR_STATUT_REFUS = 'Le statut « Suggestion refusée » est réservé aux suggestions dont l\'avis de tri est un refus.';
+
+/** Vrai si le statut « Suggestion refusée » est demandé sans refus au tri. */
+function _statutRefusInterdit(reponses, triStatut) {
+  const statut = reponses?.baseData?.statut_bibliotheque ?? reponses?.statut_bibliotheque;
+  return statut === STATUT_SUGGESTION_REFUSEE && triStatut !== 'refuse';
+}
 
 /** Vrai si la personne connectée est l'auteur de la demande (courriel de la session au
  *  moment de la saisie). */
@@ -164,6 +161,9 @@ const ReponsesController = {
     if (!reponses) {
       return res.status(400).json({ error: 'reponses est requis.' });
     }
+    if (_statutRefusInterdit(reponses, null)) {
+      return res.status(400).json({ error: ERREUR_STATUT_REFUS });
+    }
 
     try {
       const row = await ReponsesModel.createSuggestion({
@@ -259,10 +259,10 @@ const ReponsesController = {
 
   // ═══════════════════════════════════════════════════════════
   // TRI DES SUGGESTIONS PUBLIQUES (équipe TechDoc)
-  // GET /reponses/tri?statut=a_trier|a_completer|soumise|refuse&search=&limit=&offset=
+  // GET /reponses/tri?statut=a_trier|a_completer|soumise|refuse|refus_envoye&search=&limit=&offset=
   // ═══════════════════════════════════════════════════════════
   async listTri(req, res) {
-    const STATUTS_VALIDES = ['a_trier', 'a_completer', 'soumise', 'refuse'];
+    const STATUTS_VALIDES = ['a_trier', 'a_completer', 'soumise', 'refuse', 'refus_envoye'];
     try {
       const limit  = Math.min(Math.max(parseInt(req.query.limit)  || 20, 1), 100);
       const offset = Math.max(parseInt(req.query.offset) || 0, 0);
@@ -282,11 +282,11 @@ const ReponsesController = {
     }
   },
 
-  // PUT /reponses/:id/tri  { decision: 'accepte'|'refuse', commentaire }
-  // La décision de tri est un AVIS de l'équipe TechDoc : la décision finale revient aux ACQ.
-  // Dans les deux cas la suggestion se complète puis se soumet aux ACQ, qui voient l'avis et
-  // son commentaire (obligatoire en cas de refus). Aucun courriel au demandeur à cette étape :
-  // il reçoit la confirmation de fin de traitement des ACQ.
+  // PUT /reponses/:id/tri  { decision: 'accepte'|'refuse', raison, commentaire }
+  // La décision de tri est un AVIS de l'équipe TechDoc. La suggestion se complète ensuite et se
+  // soumet aux ACQ, qui voient l'avis et prennent la décision finale ; après un refus, elle peut
+  // aussi être fermée au statut « Suggestion refusée » (voir patchReponses). Raison obligatoire
+  // pour un refus ; commentaire obligatoire pour la raison « Autre ». Aucun courriel ici.
   async decisionTri(req, res) {
     const { id } = req.params;
     const decision    = req.body?.decision;
@@ -309,7 +309,7 @@ const ReponsesController = {
     if (decision === 'refuse' && !RAISONS_REFUS_TRI.includes(raison)) {
       return res.status(400).json({ error: 'Choisissez la raison du refus.' });
     }
-    if (decision === 'refuse' && raison === RAISON_REFUS_AUTRES && !commentaire) {
+    if (decision === 'refuse' && raison === RAISON_REFUS_AUTRE && !commentaire) {
       return res.status(400).json({ error: 'Précisez la raison du refus dans le commentaire.' });
     }
     if (commentaire && commentaire.length > 2000) {
@@ -618,15 +618,22 @@ const ReponsesController = {
         if (champ in reponses || champ in prec) reponses[champ] = prec[champ] ?? null;
       }
 
+      // « Suggestion refusée » ferme la suggestion sans la soumettre aux ACQ ; réservé à un
+      // refus au tri.
+      // TODO notifications : usager ou BAL selon la raison du refus.
+      if (_statutRefusInterdit(reponses, avant?.tri_statut)) {
+        return res.status(400).json({ error: ERREUR_STATUT_REFUS });
+      }
+
       // Commentaire de tri pour les ACQ (colonne tri_commentaire, pas dans le JSON) : modifiable
-      // par l'équipe de tri sur une suggestion triée ; obligatoire pour un refus « Autres ».
+      // par l'équipe de tri sur une suggestion triée ; obligatoire pour un refus « Autre ».
       let triCommentaire;
       if ('tri_commentaire' in reponses) {
         const brut = reponses.tri_commentaire;
         delete reponses.tri_commentaire;
         if (['accepte', 'refuse'].includes(avant?.tri_statut) && ROLES_SUIVI_TRI.includes(role)) {
           triCommentaire = (typeof brut === 'string' ? brut.trim() : '') || null;
-          if (avant.tri_statut === 'refuse' && avant.tri_raison_refus === RAISON_REFUS_AUTRES && !triCommentaire) {
+          if (avant.tri_statut === 'refuse' && avant.tri_raison_refus === RAISON_REFUS_AUTRE && !triCommentaire) {
             return res.status(400).json({ error: 'Précisez la raison du refus dans le commentaire.' });
           }
           if (triCommentaire && triCommentaire.length > 2000) {
