@@ -477,7 +477,7 @@ async function upsertRow(client, row, formulaireType, config) {
 // ==================== HELPER : RÉPARTITION FONDS PARTAGÉS ====================
 // Nouvel achat unique / Nouvel abonnement / Modification et CCOL uniquement (voir
 // sql/items_fonds.sql). Pas de colonnes séparées par fonds : les MÊMES colonnes
-// (fonds_budgetaire, prix_cad, devise_originale, prix_devise_originale, pourcentage)
+// (fonds_budgetaire, prix_cad, devise_originale, prix_devise_originale)
 // portent plusieurs valeurs séparées par "; " (ou juste ";"), dans le même ordre pour
 // chaque colonne — ex. fonds_budgetaire = "PE-034;PE-028", prix_cad = "20;15". Une
 // cellule sans ";" reste une simple valeur unique (comportement à 1 fonds inchangé).
@@ -490,7 +490,7 @@ async function upsertRow(client, row, formulaireType, config) {
 // lignes).
 function decouperColonne(val) {
   if (val == null || val === '') return [];
-  // Ne PAS filtrer les segments vides : un ";" laissé vide (ex. pourcentage non renseigné
+  // Ne PAS filtrer les segments vides : un ";" laissé vide (ex. prix non renseigné
   // pour le 1er fonds : ";60") doit rester à sa position pour que ce segment s'aligne
   // toujours avec le bon fonds dans buildFondsRepartition — le filtrer décalerait tous les
   // segments suivants d'un cran et associerait la mauvaise valeur au mauvais fonds.
