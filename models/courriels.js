@@ -11,7 +11,6 @@ const ROLES_NOEUD = {
   'Envoyer email — Confirmation Usager': 'Accusé de réception',
   'Envoyer email — Usager':              'Usager',
   'Envoyer email — TechDoc':             'Équipe TechDoc',
-  'Envoyer email — TDM':                 'BAL TDM',
   'Envoyer email — Équipe tri':          'Équipe de tri',
 };
 

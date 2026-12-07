@@ -3,7 +3,6 @@ const PiecesJointesModel = require('../models/pieces-jointes');
 const ItemsFondsModel = require('../models/items-fonds');
 const { filterToTableColumns, getTableColumns } = require('../util/db-columns');
 const { publicError } = require('../util/errors');
-const { notifierNoticeTdmSiNouvelle, notifierTdmCompleteSiNouveau } = require('../util/notifications-n8n');
 
 console.log('🎯 Chargement du contrôleur items...');
 
@@ -93,10 +92,6 @@ const itemsController = {
       }
 
       await client.query('COMMIT');
-
-      // Item créé directement depuis la page de décision ACQ, déjà traité avec « Création de
-      // notice TDM » = Oui : la BAL TDM est avisée (voir putItems).
-      await notifierNoticeTdmSiNouvelle(null, newItem);
 
       res.status(201).json({
         success: true,
@@ -217,14 +212,6 @@ const itemsController = {
       // reste explicitement bloqué ici par défense en profondeur.
       const safeBaseData = await filterToTableColumns('tbl_items', cleanedBaseData, ['item_id']);
 
-      // État avant modification (verrouillé jusqu'au COMMIT) : sert à détecter le passage à
-      // « notice TDM requise » puis à « catalogage TDM complété » — voir notifierNoticeTdmSiNouvelle
-      // et notifierTdmCompleteSiNouveau plus bas.
-      const { rows: [avant] } = await client.query(
-        'SELECT creation_notice_dtdm, suivi_acq, catalogue FROM tbl_items WHERE item_id = $1 FOR UPDATE',
-        [itemId]
-      );
-
       // 1. Mettre à jour tbl_items
       const entries = Object.entries(safeBaseData);
       
@@ -267,12 +254,6 @@ const itemsController = {
       
       // 3. Récupérer l'item mis à jour
       const updatedItem = await client.query('SELECT * FROM tbl_items WHERE item_id = $1', [itemId]);
-
-      // Demande traitée par les ACQ avec « Création de notice TDM » = Oui : la BAL TDM est avisée
-      // (une seule fois, au passage à cet état).
-      await notifierNoticeTdmSiNouvelle(avant, updatedItem.rows[0]);
-      // Catalogage TDM terminé : la BAL ACQ est avisée pour finaliser la demande.
-      await notifierTdmCompleteSiNouveau(avant, updatedItem.rows[0]);
 
       console.log('Item mis à jour avec succès');
       res.json({
