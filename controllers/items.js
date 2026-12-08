@@ -521,7 +521,10 @@ const itemsController = {
       // Tri par défaut (onglet Recherche) : demandes soumises aux ACQ et pas encore
       // traitées en premier, triées par priorité puis par date de création la plus
       // récente — plutôt qu'un simple tri par colonne.
-      const orderClause = isDefaultSort
+      // item_id en dernier : ordre stable d'une page à l'autre (sinon des fiches à égalité, ex.
+      // importées en lot avec la même date_creation, peuvent sortir en double ou manquer dans
+      // la pagination et dans l'export Excel par tranches).
+      const orderClause = (isDefaultSort
         ? `CASE WHEN statut_bibliotheque = 'Soumettre aux ACQ' THEN 0 ELSE 1 END,
            CASE WHEN statut_acq = 'En attente' THEN 0 ELSE 1 END,
            CASE WHEN suivi_acq = 'En attente de traitement' THEN 0 ELSE 1 END,
@@ -538,7 +541,7 @@ const itemsController = {
         // classés en premier/dernier au lieu de leur date de création réelle.
         : sortCol === 'date_modification'
           ? `COALESCE(date_modification, date_creation) ${sortDir}`
-          : `${sortCol} ${sortDir}`;
+          : `${sortCol} ${sortDir}`) + ', item_id DESC';
 
       params.push(limit, offset);
       // precision_demande : colonne de tbl_modification_ccol, ajoutée pour la colonne et le tri
