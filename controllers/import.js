@@ -167,14 +167,14 @@ async function importExcel(req, res) {
 
     const config = IMPORT_CONFIGS[formulaireType];
     const fileColumns = Object.keys(rows[0]);
-    const missingCols = config.requiredColumns.filter(col => !fileColumns.includes(col));
+    const missingCols = colonnesAttendues(config).filter(col => !fileColumns.includes(col));
 
     if (missingCols.length > 0) {
       return res.status(400).json({
         success: false,
         error:   `Colonnes obligatoires manquantes: ${missingCols.join(', ')}`,
         colonnesReçues:    fileColumns,
-        colonnesRequises:  config.requiredColumns
+        colonnesRequises:  colonnesAttendues(config)
       });
     }
 
@@ -344,13 +344,67 @@ async function downloadTemplate(req, res) {
 }
 
 // ==================== HELPER : VALIDER UNE LIGNE EN MÉMOIRE ====================
+// Mêmes règles que le formulaire « Nouveau » (item-formulaire) :
+//  - requiredColumns : valeur toujours obligatoire ;
+//  - colonnesConditionnelles : colonne attendue dans le fichier, valeur obligatoire selon la
+//    ligne (règles de config.conditionnels).
+const vide = v => v == null || String(v).trim() === '';
+
+/** Colonnes qui doivent figurer dans le fichier. */
+const colonnesAttendues = config => [...config.requiredColumns, ...(config.colonnesConditionnelles || [])];
+
 function validateRow(row, config, lineNumber) {
-  const missing = config.requiredColumns.filter(col => {
-    const v = row[col];
-    return v == null || String(v).trim() === '';
-  });
-  if (missing.length === 0) return null;
-  return { ligne: lineNumber, erreur: `Champs obligatoires manquants: ${missing.join(', ')}` };
+  const missing = config.requiredColumns.filter(col => vide(row[col]));
+  const erreurs = missing.length ? [`Champs obligatoires manquants: ${missing.join(', ')}`] : [];
+  for (const regle of config.conditionnels || []) {
+    const r = regle(row);
+    if (r) erreurs.push(r);
+  }
+  return erreurs.length ? { ligne: lineNumber, erreur: erreurs.join(' ; ') } : null;
+}
+
+// Informations financières : facultatives pour une demande en brouillon (« Saisie en cours »)
+// et, en Modification et CCOL, pour une précision autre qu'un achat.
+const FINANCES = ['devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire'];
+const brouillon = row => /^saisie en cours/i.test(String(row['statut_bibliotheque'] ?? '').trim());
+const precisionAchat = row => { const p = String(row['precision_demande'] ?? '').trim(); return !p || /^achat\b/i.test(p); };
+
+function regleFinances(exigees = () => true) {
+  return row => {
+    if (brouillon(row) || !exigees(row)) return null;
+    const m = FINANCES.filter(c => vide(row[c]));
+    return m.length ? `Informations financières manquantes: ${m.join(', ')}` : null;
+  };
+}
+
+/** Fonds SN-### : fonds_sn_projet obligatoire (Achat unique, Abonnement, Modification et CCOL). */
+function regleFondsSN(exigees = () => true) {
+  return row => {
+    if (brouillon(row) || !exigees(row) || !vide(row['fonds_sn_projet'])) return null;
+    return decouperColonne(row['fonds_budgetaire']).some(f => /^SN-/i.test(f))
+      ? 'fonds_sn_projet obligatoire pour un fonds SN' : null;
+  };
+}
+
+/** Achat unique : quantité entière d'au moins 1. */
+function regleQuantite(row) {
+  if (vide(row['quantite'])) return null; // déjà signalée comme champ manquant
+  const q = Number(String(row['quantite']).trim());
+  return Number.isInteger(q) && q >= 1 ? null : 'quantite doit être un nombre entier d\'au moins 1';
+}
+
+/** PEB numérique : question de prix de la plateforme choisie (ancienne réponse Oui / Non : facultative). */
+function reglePlateformePeb(row) {
+  const p = String(row['gobi_vu_format_numerique'] ?? '').trim().toLowerCase();
+  if (p === 'gobi' && vide(row['gobi_version_moins_365_usd'])) return 'gobi_version_moins_365_usd obligatoire pour GOBI';
+  if (p === 'leslibraires.ca' && vide(row['libraires_version_moins_500_cad'])) return 'libraires_version_moins_500_cad obligatoire pour Leslibraires.ca';
+  return null;
+}
+
+/** Suggestion d'achat : source d'information ou date de publication. */
+function regleSourceOuDate(row) {
+  return vide(row['source_information']) && vide(row['date_publication'])
+    ? 'source_information ou date_publication obligatoire' : null;
 }
 
 // ==================== HELPER : TROUVER UN ITEM EXISTANT (déduplication import) ====================
@@ -647,7 +701,9 @@ const COMMON_HEADERS = [
   'bibliotheque_note_interne', 'catalogue'
 ];
 
-const COMMON_REQUIRED = ['titre_document', 'demandeur', 'bibliotheque', 'isbn_issn'];
+// Toujours obligatoires (formulaire « Nouveau ») ; isbn_issn, source_information et
+// categorie_document sont ajoutés par type (facultatifs pour certains).
+const COMMON_REQUIRED = ['titre_document', 'demandeur', 'bibliotheque', 'editeur', 'format_support'];
 
 // Colonne optionnelle pour répartir un item entre plusieurs fonds budgétaires (fonds
 // partagés) — voir buildFondsRepartition. Pas de colonnes numérotées : fonds_budgetaire/
@@ -662,10 +718,10 @@ const IMPORT_CONFIGS = {
   // ── Nouvel achat unique ──────────────────────────────────────────
   'Nouvel achat unique': {
     requiredColumns: [...COMMON_REQUIRED,
-      'editeur', 'categorie_document', 'format_support',
-      'devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire',
-      'date_publication', 'source_information'
+      'isbn_issn', 'categorie_document', 'date_publication', 'source_information', 'quantite'
     ],
+    colonnesConditionnelles: FINANCES,
+    conditionnels: [regleFinances(), regleFondsSN(), regleQuantite],
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone',
       'id_ressource', 'projets_speciaux', 'format_pret_numerique',
@@ -693,10 +749,10 @@ const IMPORT_CONFIGS = {
   // ── Nouvel abonnement ────────────────────────────────────────────
   'Nouvel abonnement': {
     requiredColumns: [...COMMON_REQUIRED,
-      'editeur', 'categorie_document', 'format_support',
-      'devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire',
-      'source_information', 'date_debut_abonnement'
+      'isbn_issn', 'categorie_document', 'source_information', 'date_debut_abonnement'
     ],
+    colonnesConditionnelles: FINANCES,
+    conditionnels: [regleFinances(), regleFondsSN()],
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'projet_special',
       'date_debut_abonnement', 'type_monographie',
@@ -713,10 +769,11 @@ const IMPORT_CONFIGS = {
   // ── Modification et CCOL ─────────────────────────────────────────
   'Modification et CCOL': {
     requiredColumns: [...COMMON_REQUIRED,
-      'editeur', 'categorie_document', 'format_support',
-      'devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire',
-      'source_information', 'precision_demande'
+      'isbn_issn', 'categorie_document', 'source_information', 'precision_demande'
     ],
+    // Finances : seulement pour une précision « Achat… ».
+    colonnesConditionnelles: FINANCES,
+    conditionnels: [regleFinances(precisionAchat), regleFondsSN(precisionAchat)],
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'projet_special',
       'precision_demande', 'numero_oclc', 'periode_couverte',
@@ -735,10 +792,10 @@ const IMPORT_CONFIGS = {
   // ── PEB Tipasa numérique ─────────────────────────────────────────
   'PEB Tipasa numérique': {
     requiredColumns: [...COMMON_REQUIRED,
-      'editeur', 'categorie_document', 'format_support',
-      'devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire',
-      'source_information', 'gobi_vu_format_numerique'
+      'isbn_issn', 'categorie_document', 'source_information', 'gobi_vu_format_numerique'
     ],
+    colonnesConditionnelles: FINANCES,
+    conditionnels: [regleFinances(), reglePlateformePeb],
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, 'projet_special',
       'type_demande_peb', 'reference_tipasa',
@@ -755,14 +812,13 @@ const IMPORT_CONFIGS = {
   },
 
   // ── Requête ACQ Accessibilité ────────────────────────────────────
-  // categorie_document n'est plus un champ de ce formulaire (remplacé par type_monographie,
-  // spécifique à Accessibilité — voir requete-accessibilite côté usager) : pas de colonne requise.
+  // Pas de categorie_document pour ce formulaire (remplacé par type_monographie).
   'Requête ACQ Accessibilité': {
     requiredColumns: [...COMMON_REQUIRED,
-      'editeur', 'format_support',
-      'devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire',
-      'source_information'
+      'isbn_issn', 'source_information', 'besoin_specifique_format'
     ],
+    colonnesConditionnelles: FINANCES,
+    conditionnels: [regleFinances()],
     // categorie_document retiré de COMMON_HEADERS pour ce type : le proposer dans le gabarit
     // inviterait à le remplir, mais buildBaseData (générique, tous types) le sauvegarderait
     // quand même dans tbl_items alors qu'il n'est plus affiché nulle part pour Accessibilité.
@@ -795,13 +851,14 @@ const IMPORT_CONFIGS = {
 
   // ── Suggestion d'achat - Usager ──────────────────────────────────
   "Suggestion d'achat - Usager": {
+    // ISBN / ISSN facultatif ; source d'information ou date de publication.
     requiredColumns: [...COMMON_REQUIRED,
-      'editeur', 'categorie_document', 'format_support',
-      'devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire',
-      'source_information',
+      'categorie_document',
       'auteur', 'usager_statut', 'usager_faculte',
       'usager_courriel', 'bibliothecaire_disciplinaire'
     ],
+    colonnesConditionnelles: [...FINANCES, 'source_information'],
+    conditionnels: [regleFinances(), regleSourceOuDate],
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS,
       'auteur', 'usager_nom', 'usager_statut', 'usager_faculte',
