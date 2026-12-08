@@ -3,6 +3,7 @@ const pool           = require('../config/postgres.config');
 const ImportLogsModel = require('../models/import-logs');
 const ItemsFondsModel = require('../models/items-fonds');
 const { publicError } = require('../util/errors');
+const { filterToTableColumns } = require('../util/db-columns');
 
 console.log('🎯 Chargement du contrôleur import...');
 
@@ -435,10 +436,10 @@ async function findExistingItemId(client, formulaireType, titre_document, isbn_i
 async function upsertRow(client, row, formulaireType, config) {
   const baseData    = buildBaseData(row, formulaireType);
 
-  // Modification et CCOL : Période / volumaison, ou à défaut l'ancienne « Date de début
+  // Modification et CCOL : à défaut de Période / volumaison, l'ancienne « Date de début
   // d'abonnement » (migration Mentor).
-  if (formulaireType === 'Modification et CCOL') {
-    baseData.periode_couverte = row['periode_couverte'] || row['date_debut_abonnement'] || null;
+  if (formulaireType === 'Modification et CCOL' && !baseData.periode_couverte) {
+    baseData.periode_couverte = row['date_debut_abonnement'] || null;
   }
 
   // Fonds partagés (Nouvel achat unique / Nouvel abonnement / Modification et CCOL
@@ -449,7 +450,8 @@ async function upsertRow(client, row, formulaireType, config) {
     baseData.prix_cad = fondsRepartition.reduce((s, l) => s + (Number(l.prix_cad) || 0), 0);
   }
 
-  const cleanedBase = cleanEmptyFields(baseData);
+  // Seulement les vraies colonnes de tbl_items, comme le formulaire (controllers/items.js).
+  const cleanedBase = await filterToTableColumns('tbl_items', cleanEmptyFields(baseData), ['item_id']);
 
   const existingId = await findExistingItemId(
     client, formulaireType, baseData.titre_document, baseData.isbn_issn
@@ -487,7 +489,7 @@ async function upsertRow(client, row, formulaireType, config) {
   }
 
   const specificData = config.buildSpecificData(row);
-  const cleanedSpec  = cleanEmptyFields(specificData);
+  const cleanedSpec  = await filterToTableColumns(TYPE_TABLE_MAP[formulaireType], cleanEmptyFields(specificData), ['item_id']);
 
   if (Object.keys(cleanedSpec).length > 0) {
     const tableName = TYPE_TABLE_MAP[formulaireType];
@@ -655,6 +657,8 @@ function buildBaseData(row, formulaireType) {
     catalogue:                    row['catalogue']                   || null,
     format_pret_numerique:        row['format_pret_numerique']       || null,
     nombre_utilisateurs:          row['nombre_utilisateurs']         || null,
+    nombre_titres_inclus:         parseEntier(row['nombre_titres_inclus']),
+    periode_couverte:             row['periode_couverte']            || null,
     lien_plateforme:              row['lien_plateforme']             || null,
     acq_responsable_nom:          row['acq_responsable_nom']         || null,
     description_plateforme:       row['description_plateforme']      || null,
@@ -679,6 +683,12 @@ function parseNombre(val) {
   return Number.isNaN(n) ? null : n;
 }
 
+/** Nombre entier d'une cellule (« 25 », « 25.0 ») ; null si vide ou non numérique. */
+function parseEntier(val) {
+  const n = parseNombre(val);
+  return n == null ? null : Math.trunc(n);
+}
+
 function parseBool(val) {
   if (val == null) return false;
   return ['oui', 'yes', '1', 'true', 'vrai'].includes(String(val).toLowerCase().trim());
@@ -689,12 +699,14 @@ const COMMON_HEADERS = [
   'titre_document', 'sous_titre', 'isbn_issn', 'editeur',
   'date_publication', 'categorie_document', 'format_support',
   'bibliotheque', 'localisation_emplacement', 'demandeur',
+  // Support et accès (format électronique ou mixte), comme le formulaire « Nouveau ».
+  'nombre_titres_inclus', 'nombre_utilisateurs',
   // Informations financières — champs regroupés, dans le même ordre que les
   // formulaires web (voir item-formulaire.component.html) : Devise, Prix (devise
   // originale), Prix CAD, Fonds budgétaire, Fonds SN.
   'devise_originale', 'prix_devise_originale', 'prix_cad',
   'fonds_budgetaire', 'fonds_sn_projet',
-  'personne_a_aviser_nom',
+  'personne_a_aviser_nom', 'personne_a_aviser_courriel',
   'source_information', 'note_commentaire',
   'creation_notice_dtdm', 'note_dtdm', 'note_interne_dtdm',
   'statut_bibliotheque', 'statut_acq', 'suivi_acq', 'note_acq',
@@ -724,7 +736,7 @@ const IMPORT_CONFIGS = {
     conditionnels: [regleFinances(), regleFondsSN(), regleQuantite],
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone',
-      'id_ressource', 'projets_speciaux', 'format_pret_numerique',
+      'id_ressource', 'projets_speciaux', 'format_pret_numerique', 'lien_plateforme',
       'type_monographie', 'format_electronique',
       'reserve_cours', 'reserve_cours_sigle', 'reserve_cours_session', 'reserve_cours_enseignant',
       'bordereau_imprime', 'quantite', 'prix_unitaire_devise', 'personne_aviser_disponible', 'usager_aviser_reservation', 'usager_aviser_activation'
@@ -754,8 +766,8 @@ const IMPORT_CONFIGS = {
     colonnesConditionnelles: FINANCES,
     conditionnels: [regleFinances(), regleFondsSN()],
     templateHeaders: [
-      'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'projet_special',
-      'date_debut_abonnement', 'type_monographie',
+      'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'lien_plateforme',
+      'date_debut_abonnement', 'type_monographie', 'periode_couverte',
       'personne_aviser_disponible', 'usager_aviser_reservation', 'usager_aviser_activation'
     ],
     buildSpecificData: (row) => ({
@@ -775,7 +787,7 @@ const IMPORT_CONFIGS = {
     colonnesConditionnelles: FINANCES,
     conditionnels: [regleFinances(precisionAchat), regleFondsSN(precisionAchat)],
     templateHeaders: [
-      'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'projet_special',
+      'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'lien_plateforme',
       'precision_demande', 'numero_oclc', 'periode_couverte',
       'personne_aviser_disponible', 'usager_aviser_activation'
     ],
@@ -797,9 +809,10 @@ const IMPORT_CONFIGS = {
     colonnesConditionnelles: FINANCES,
     conditionnels: [regleFinances(), reglePlateformePeb],
     templateHeaders: [
-      'priorite_demande', ...COMMON_HEADERS, 'projet_special',
-      'type_demande_peb', 'reference_tipasa',
-      'gobi_vu_format_numerique', 'gobi_version_moins_365_usd', 'libraires_version_moins_500_cad', 'acq_responsable_courriel'
+      'priorite_demande', ...COMMON_HEADERS,
+      'type_demande_peb', 'reference_tipasa', 'type_monographie',
+      'gobi_vu_format_numerique', 'gobi_version_moins_365_usd', 'libraires_version_moins_500_cad', 'acq_responsable_courriel',
+      'acq_responsable_nom', 'lien_plateforme', 'description_plateforme'
     ],
     buildSpecificData: (row) => ({
       type_demande_peb:           row['type_demande_peb']           || null,
@@ -808,6 +821,7 @@ const IMPORT_CONFIGS = {
       gobi_version_moins_365_usd: row['gobi_version_moins_365_usd'] || null,
       libraires_version_moins_500_cad: row['libraires_version_moins_500_cad'] || null,
       acq_responsable_courriel:   row['acq_responsable_courriel']   || null,
+      type_monographie:           row['type_monographie']           || null,
     })
   },
 
@@ -824,7 +838,7 @@ const IMPORT_CONFIGS = {
     // quand même dans tbl_items alors qu'il n'est plus affiché nulle part pour Accessibilité.
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS.filter(h => h !== 'categorie_document'),
-      'projet_special', 'format_pret_numerique',
+      'format_pret_numerique',
       'reference_usager', 'besoin_specifique_format', 'type_monographie',
       'fournisseur_contacte_sans_succes', 'exemplaire_detenu', 'exemplaire_electronique_detenu',
       'verification_caeb', 'verification_sqla', 'verification_emma',
@@ -863,7 +877,7 @@ const IMPORT_CONFIGS = {
       'priorite_demande', ...COMMON_HEADERS,
       'auteur', 'usager_nom', 'usager_statut', 'usager_faculte',
       'usager_courriel', 'bibliothecaire_disciplinaire',
-      'acq_isbn', 'date_requise_cours',
+      'acq_isbn', 'date_requise_cours', 'type_document', 'edition', 'acq_responsable_nom',
       'reserve_cours', 'reserve_cours_sigle',
       'bordereau_imprime', 'aviser_reservation', 'aviser_reception',
       'note_usager', 'techdoc_suggestion_transmise', 'techdoc_tri_notes',
@@ -884,6 +898,8 @@ const IMPORT_CONFIGS = {
       aviser_reservation:           parseBool(row['aviser_reservation']),
       aviser_reception:             parseBool(row['aviser_reception']),
       note_usager:                  row['note_usager']                  || null,
+      type_document:                row['type_document']                || null,
+      edition:                      row['edition']                      || null,
       techdoc_suggestion_transmise: parseBool(row['techdoc_suggestion_transmise']),
       techdoc_tri_notes:            row['techdoc_tri_notes']            || null,
       acq_responsable_courriel:     row['acq_responsable_courriel']     || null,
