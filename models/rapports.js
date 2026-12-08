@@ -193,8 +193,8 @@ async function rapportDetaille(filters = {}, limit = 100, offset = 0) {
       COALESCE(mc.date_debut_abonnement, na.date_debut_abonnement)         AS date_debut_abonnement,
       -- Partagé : usager_aviser_activation (CCOL + Nouvel abonnement + Nouvel achat unique)
       COALESCE(mc.usager_aviser_activation, na.usager_aviser_activation, nau.usager_aviser_activation) AS usager_aviser_activation,
-      -- Partagé : usager_aviser_reservation (Nouvel abonnement + Nouvel achat unique)
-      COALESCE(na.usager_aviser_reservation, nau.usager_aviser_reservation) AS usager_aviser_reservation,
+      -- Partagé : usager_aviser_reservation (CCOL + Nouvel abonnement + Nouvel achat unique)
+      COALESCE(mc.usager_aviser_reservation, na.usager_aviser_reservation, nau.usager_aviser_reservation) AS usager_aviser_reservation,
       -- Partagé : type_monographie (Nouvel abonnement + Nouvel achat unique + Requête ACQ + PEB)
       COALESCE(na.type_monographie, nau.type_monographie, racq.type_monographie, ptn.type_monographie) AS type_monographie,
 

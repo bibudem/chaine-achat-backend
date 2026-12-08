@@ -803,7 +803,7 @@ const IMPORT_CONFIGS = {
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'lien_plateforme',
       'precision_demande', 'numero_oclc', 'periode_couverte',
-      'personne_aviser_disponible', 'usager_aviser_activation'
+      'personne_aviser_disponible', 'usager_aviser_reservation', 'usager_aviser_activation'
     ],
     // « Date de début d'abonnement » n'existe plus pour ce formulaire (redondante avec
     // Période / volumaison) : une colonne date_debut_abonnement d'un fichier Mentor est
@@ -811,6 +811,7 @@ const IMPORT_CONFIGS = {
     buildSpecificData: (row) => ({
       precision_demande:        row['precision_demande']        || '',
       numero_oclc:              row['numero_oclc']              || null,
+      usager_aviser_reservation: row['usager_aviser_reservation'] || null,
       usager_aviser_activation: row['usager_aviser_activation'] || null,
     })
   },
