@@ -365,10 +365,9 @@ function validateRow(row, config, lineNumber) {
 }
 
 // Informations financières : facultatives pour une demande en brouillon (« Saisie en cours »)
-// et, en Modification et CCOL, pour une précision autre qu'un achat.
+// et toujours en Modification et CCOL (voir sa configuration).
 const FINANCES = ['devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire'];
 const brouillon = row => /^saisie en cours/i.test(String(row['statut_bibliotheque'] ?? '').trim());
-const precisionAchat = row => { const p = String(row['precision_demande'] ?? '').trim(); return !p || /^achat\b/i.test(p); };
 
 function regleFinances(exigees = () => true) {
   return row => {
@@ -797,9 +796,9 @@ const IMPORT_CONFIGS = {
     requiredColumns: [...COMMON_REQUIRED,
       'isbn_issn', 'categorie_document', 'source_information', 'precision_demande'
     ],
-    // Finances : seulement pour une précision « Achat… ».
-    colonnesConditionnelles: FINANCES,
-    conditionnels: [regleFinances(precisionAchat), regleFondsSN(precisionAchat)],
+    // Finances : facultatives à l'import, quelle que soit la précision (le formulaire, lui,
+    // les exige pour un achat). Un fonds SN-### saisi exige quand même fonds_sn_projet.
+    conditionnels: [regleFondsSN()],
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS, ...FONDS_PARTAGES_HEADERS, 'contenu_autochtone', 'lien_plateforme',
       'precision_demande', 'numero_oclc', 'periode_couverte',
