@@ -387,6 +387,12 @@ function regleFondsSN(exigees = () => true) {
   };
 }
 
+/** PEB, Accessibilité, Suggestion : un seul fonds (pas de partage dans ces formulaires). */
+function regleUnSeulFonds(row) {
+  return FINANCES.some(c => decouperColonne(row[c]).length > 1)
+    ? 'Un seul fonds pour ce type de demande (pas de « ; » dans les informations financières)' : null;
+}
+
 /** Achat unique : quantité entière d'au moins 1. */
 function regleQuantite(row) {
   if (vide(row['quantite'])) return null; // déjà signalée comme champ manquant
@@ -445,9 +451,12 @@ async function upsertRow(client, row, formulaireType, config) {
   // Fonds partagés (Nouvel achat unique / Nouvel abonnement / Modification et CCOL
   // uniquement, voir buildFondsRepartition) — remplace prix_cad par la somme des fonds
   // quand un vrai partage est détecté dans la ligne (≥ 2 fonds valides).
-  const fondsRepartition = buildFondsRepartition(row);
+  const fondsRepartition = TYPES_FONDS_PARTAGES.has(formulaireType) ? buildFondsRepartition(row) : undefined;
   if (fondsRepartition) {
-    baseData.prix_cad = fondsRepartition.reduce((s, l) => s + (Number(l.prix_cad) || 0), 0);
+    const somme = cle => Math.round(fondsRepartition.reduce((s, l) => s + (Number(l[cle]) || 0), 0) * 100) / 100;
+    baseData.prix_cad = somme('prix_cad');
+    // Achat unique : prix total en devise (rangée Prix du formulaire), pas la part du 1er fonds.
+    if (formulaireType === 'Nouvel achat unique') baseData.prix_devise_originale = somme('prix_devise_originale');
   }
 
   // Seulement les vraies colonnes de tbl_items, comme le formulaire (controllers/items.js).
@@ -615,6 +624,8 @@ function buildFondsRepartition(row) {
 // ==================== HELPER : DONNÉES DE BASE (tbl_items) ====================
 // Contenu autochtone : propre à ces 3 formulaires.
 const TYPES_CONTENU_AUTOCHTONE = new Set(['Nouvel achat unique', 'Nouvel abonnement', 'Modification et CCOL']);
+// Fonds partagés : mêmes 3 formulaires (voir buildFondsRepartition).
+const TYPES_FONDS_PARTAGES = TYPES_CONTENU_AUTOCHTONE;
 
 function buildBaseData(row, formulaireType) {
   return {
@@ -689,8 +700,11 @@ function parseEntier(val) {
   return n == null ? null : Math.trunc(n);
 }
 
+/** Oui / Non d'une cellule ; vide → null (écarté par cleanEmptyFields) : valeur par défaut de
+ *  la base à la création, valeur existante gardée à la mise à jour. */
 function parseBool(val) {
-  if (val == null) return false;
+  if (val === true || val === false) return val;
+  if (val == null || String(val).trim() === '') return null;
   return ['oui', 'yes', '1', 'true', 'vrai'].includes(String(val).toLowerCase().trim());
 }
 
@@ -807,7 +821,7 @@ const IMPORT_CONFIGS = {
       'isbn_issn', 'categorie_document', 'source_information', 'gobi_vu_format_numerique'
     ],
     colonnesConditionnelles: FINANCES,
-    conditionnels: [regleFinances(), reglePlateformePeb],
+    conditionnels: [regleFinances(), regleUnSeulFonds, reglePlateformePeb],
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS,
       'type_demande_peb', 'reference_tipasa', 'type_monographie',
@@ -832,7 +846,7 @@ const IMPORT_CONFIGS = {
       'isbn_issn', 'source_information', 'besoin_specifique_format'
     ],
     colonnesConditionnelles: FINANCES,
-    conditionnels: [regleFinances()],
+    conditionnels: [regleFinances(), regleUnSeulFonds],
     // categorie_document retiré de COMMON_HEADERS pour ce type : le proposer dans le gabarit
     // inviterait à le remplir, mais buildBaseData (générique, tous types) le sauvegarderait
     // quand même dans tbl_items alors qu'il n'est plus affiché nulle part pour Accessibilité.
@@ -872,7 +886,7 @@ const IMPORT_CONFIGS = {
       'usager_courriel', 'bibliothecaire_disciplinaire'
     ],
     colonnesConditionnelles: [...FINANCES, 'source_information'],
-    conditionnels: [regleFinances(), regleSourceOuDate],
+    conditionnels: [regleFinances(), regleUnSeulFonds, regleSourceOuDate],
     templateHeaders: [
       'priorite_demande', ...COMMON_HEADERS,
       'auteur', 'usager_nom', 'usager_statut', 'usager_faculte',
