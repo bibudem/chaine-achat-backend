@@ -203,7 +203,9 @@ const itemsController = {
       cleanedBaseData.utilisateur_modification = [u.prenom, u.nom].filter(Boolean).join(' ') || u.email || null;
       // Champs TDM envoyés vides : effacés (sinon impossible de remettre le Suivi Catalogage
       // à Vide ou de vider une note). Les autres champs vides restent ignorés.
-      for (const champ of ['note_dtdm', 'note_interne_dtdm', 'catalogue']) {
+      // Même chose pour la personne à aviser (document disponible), vidée quand le format ne
+      // l'affiche plus.
+      for (const champ of ['note_dtdm', 'note_interne_dtdm', 'catalogue', 'personne_aviser_disponible']) {
         if (champ in baseData && !(champ in cleanedBaseData)) cleanedBaseData[champ] = null;
       }
 
@@ -931,6 +933,11 @@ async function updateSpecificData(client, itemId, formulaireType, data) {
   }
 
   const cleaned = cleanEmptyFields(data);
+  // Usagers à aviser envoyés vides : effacés (champ vidé, ou masqué selon le format — voir
+  // item-formulaire). Les autres champs vides restent ignorés.
+  for (const champ of ['usager_aviser_reservation', 'usager_aviser_activation']) {
+    if (champ in data && !(champ in cleaned)) cleaned[champ] = null;
+  }
   // Sécurité : ne garder que des clés qui sont de vraies colonnes de `tableName` (voir
   // util/db-columns.js) — `data` vient de req.body.specificData, entièrement client-fourni.
   const filteredData = await filterToTableColumns(tableName, cleaned, ['item_id']);
