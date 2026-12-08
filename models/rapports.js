@@ -1,5 +1,6 @@
 // models/rapports.js
 const pool = require('../config/postgres.config');
+const { sqlNormalise: normSql, motifRecherche } = require('../util/recherche');
 
 const COL = {
   table:              'tbl_items',
@@ -137,8 +138,8 @@ async function rapportDetaille(filters = {}, limit = 100, offset = 0) {
 
     // Recherche partielle ILIKE pour le demandeur et le fonds budgétaire
     if ((apiKey === 'demandeur' || apiKey === 'fonds') && typeof value === 'string') {
-      conditions.push(`${dbCol} ILIKE $${idx}`);
-      params.push(`%${value}%`);
+      conditions.push(`${normSql(dbCol)} LIKE $${idx}`);
+      params.push(motifRecherche(value));
       idx += 1;
       continue;
     }

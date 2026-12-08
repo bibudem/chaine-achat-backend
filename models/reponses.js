@@ -3,6 +3,7 @@ const PiecesJointesModel = require('./pieces-jointes');
 const ItemsFondsModel = require('./items-fonds');
 const { filterToTableColumns, getTableColumns } = require('../util/db-columns');
 const { STATUT_SUGGESTION_REFUSEE } = require('../util/suggestions');
+const { sqlNormalise: normSql, motifRecherche } = require('../util/recherche');
 
 // ── Helpers internes ──────────────────────────────────────────────────────────
 
@@ -170,11 +171,11 @@ const ReponsesModel = {
     }
 
     if (search) {
-      params.push(`%${search}%`);
-      conditions.push(`(r.reponses->>'titre_document' ILIKE $${params.length}
-                     OR r.usager_nom      ILIKE $${params.length}
-                     OR r.usager_courriel ILIKE $${params.length}
-                     OR r.reponses->>'courriel_tierce_personne' ILIKE $${params.length})`);
+      params.push(motifRecherche(search));
+      conditions.push(`(${normSql("r.reponses->>'titre_document'")} LIKE $${params.length}
+                     OR ${normSql('r.usager_nom')}      LIKE $${params.length}
+                     OR ${normSql('r.usager_courriel')} LIKE $${params.length}
+                     OR ${normSql("r.reponses->>'courriel_tierce_personne'")} LIKE $${params.length})`);
     }
 
     const where = `WHERE ${conditions.join(' AND ')}`;
@@ -825,8 +826,8 @@ const ReponsesModel = {
     const params     = [];
 
     if (search) {
-      params.push(`%${search}%`);
-      conditions.push(`(titre_document ILIKE $${params.length} OR usager_nom ILIKE $${params.length})`);
+      params.push(motifRecherche(search));
+      conditions.push(`(${normSql('titre_document')} LIKE $${params.length} OR ${normSql('usager_nom')} LIKE $${params.length})`);
     }
     if (type_formulaire) {
       params.push(type_formulaire);

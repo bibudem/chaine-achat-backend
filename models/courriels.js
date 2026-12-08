@@ -1,4 +1,5 @@
 const pool = require('../config/postgres.config');
+const { sqlNormalise: normSql, motifRecherche } = require('../util/recherche');
 
 // Journal des courriels (table tbl_courriels) : une ligne par courriel. Un appel à n8n
 // (envoi_ref) peut produire plusieurs courriels (ex. BAL ACQ + accusé de réception) : la
@@ -100,9 +101,9 @@ const CourrielsModel = {
       params.push(parseInt(parId[1], 10));
       conditions.push(`c.item_id = $${params.length}`);
     } else if (recherche) {
-      params.push(`%${recherche}%`);
+      params.push(motifRecherche(recherche));
       const i = params.length;
-      conditions.push(`(c.destinataire ILIKE $${i} OR i.titre_document ILIKE $${i} OR c.declenche_par_nom ILIKE $${i})`);
+      conditions.push(`(${normSql('c.destinataire')} LIKE $${i} OR ${normSql('i.titre_document')} LIKE $${i} OR ${normSql('c.declenche_par_nom')} LIKE $${i})`);
     }
     if (type)   { params.push(type);   conditions.push(`c.type_envoi = $${params.length}`); }
     if (statut && STATUTS.includes(statut)) { params.push(statut); conditions.push(`c.statut = $${params.length}`); }

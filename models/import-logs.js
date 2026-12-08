@@ -22,6 +22,7 @@
    ────────────────────────────────────────────────────────────────────── */
 
 const pool = require('../config/postgres.config');
+const { sqlNormalise: normSql, motifRecherche } = require('../util/recherche');
 
 const ImportLogsModel = {
 
@@ -60,8 +61,8 @@ const ImportLogsModel = {
       conditions.push(`statut = $${params.length}`);
     }
     if (utilisateur) {
-      params.push(`%${utilisateur}%`);
-      conditions.push(`utilisateur ILIKE $${params.length}`);
+      params.push(motifRecherche(utilisateur));
+      conditions.push(`${normSql('utilisateur')} LIKE $${params.length}`);
     }
     if (date_debut) {
       params.push(date_debut);

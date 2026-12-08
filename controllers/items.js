@@ -3,6 +3,7 @@ const PiecesJointesModel = require('../models/pieces-jointes');
 const ItemsFondsModel = require('../models/items-fonds');
 const { filterToTableColumns, getTableColumns } = require('../util/db-columns');
 const { publicError } = require('../util/errors');
+const { sqlNormalise: normSql, motifRecherche } = require('../util/recherche');
 
 console.log('🎯 Chargement du contrôleur items...');
 
@@ -435,9 +436,10 @@ const itemsController = {
         params.push(parseInt(rechercheParId[1], 10));
         conditions.push(`item_id = $${params.length}`);
       } else if (search) {
-        params.push(`%${search}%`);
+        // Insensible aux accents et aux apostrophes (’ vs ') : voir util/recherche.js.
+        params.push(motifRecherche(search));
         const i = params.length;
-        conditions.push(`(titre_document ILIKE $${i} OR isbn_issn ILIKE $${i} OR demandeur ILIKE $${i} OR editeur ILIKE $${i} OR CAST(item_id AS TEXT) LIKE $${i})`);
+        conditions.push(`(${normSql('titre_document')} LIKE $${i} OR ${normSql('isbn_issn')} LIKE $${i} OR ${normSql('demandeur')} LIKE $${i} OR ${normSql('editeur')} LIKE $${i} OR CAST(item_id AS TEXT) LIKE $${i})`);
       }
       if (bibliotheques.length) {
         params.push(bibliotheques);
@@ -616,15 +618,15 @@ const itemsController = {
       const query = `
         SELECT * FROM tbl_items
         WHERE 
-          titre_document ILIKE $1 OR
-          demandeur ILIKE $1 OR
-          isbn_issn ILIKE $1 OR
-          editeur ILIKE $1
+          ${normSql('titre_document')} LIKE $1 OR
+          ${normSql('demandeur')} LIKE $1 OR
+          ${normSql('isbn_issn')} LIKE $1 OR
+          ${normSql('editeur')} LIKE $1
         ORDER BY date_creation DESC
         LIMIT 100
       `;
       
-      const searchPattern = `%${searchTerm}%`;
+      const searchPattern = motifRecherche(searchTerm);
       const result = await client.query(query, [searchPattern]);
       
       console.log(`${result.rows.length} items trouvés`);
