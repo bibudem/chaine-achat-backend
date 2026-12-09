@@ -267,7 +267,7 @@ async function rapportDetaille(filters = {}, limit = 100, offset = 0) {
     LEFT JOIN tbl_requete_acq             racq ON racq.item_id = i.item_id
     LEFT JOIN tbl_suggestion_achat        sa   ON sa.item_id   = i.item_id
     ${where}
-    ORDER BY i.${COL.dateCreation} DESC
+    ORDER BY i.${COL.dateCreation} DESC, i.${COL.id} DESC  -- tri stable : chargement par tranches sans doublon ni trou
     LIMIT $${idx} OFFSET $${idx + 1}
   `;
 
