@@ -14,13 +14,13 @@ const AVEC_ACCENT = 'àáâãäåāçćčèéêëēėęìíîïīñńòóôõö�
 // Lettre accentuée → lettre de base minuscule (construit caractère par caractère, sans décalage possible).
 const CORRESPONDANCE = {};
 for (const c of AVEC_ACCENT) {
-  CORRESPONDANCE[c] = c.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  CORRESPONDANCE[c] = c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 const SQL_DE = Object.keys(CORRESPONDANCE).join('');
 const SQL_VERS = Object.values(CORRESPONDANCE).join('');
 
 const APOSTROPHES = /[‘’‛ʼ`´′]/g;
-const MARQUES_COMBINANTES = /[̀-ͯ]/g;
+const MARQUES_COMBINANTES = /[\u0300-\u036f]/g;
 
 /** Normalise un terme saisi par l'usager (même règle que sqlNormalise). */
 function normaliserTexte(texte) {

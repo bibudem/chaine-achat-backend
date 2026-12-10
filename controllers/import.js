@@ -369,9 +369,8 @@ function validateRow(row, config, lineNumber) {
 const FINANCES = ['devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire'];
 const brouillon = row => /^saisie en cours/i.test(String(row['statut_bibliotheque'] ?? '').trim());
 
-// Valeurs exactes du menu « Statut de la demande » (frontend : STATUTS_BIBLIOTHEQUE_VALEURS).
-// Un statut saisi dans Excel avec une variante (« - A valider » au lieu de « – À valider »)
-// est ramené à la valeur du menu, sinon la fiche s'ouvre avec le menu vide.
+// Valeurs du menu « Statut de la demande » (frontend : STATUTS_BIBLIOTHEQUE_VALEURS). Une variante
+// d'écriture dans Excel (« - A valider ») est ramenée à la valeur du menu.
 const STATUTS_BIBLIOTHEQUE = [
   'Saisie en cours - En attente',
   'Saisie en cours – À valider ou compléter',
@@ -380,8 +379,8 @@ const STATUTS_BIBLIOTHEQUE = [
   'À autoriser en bibliothèque',
   'Soumettre aux ACQ',
 ];
-const cleStatut = v => v.normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
+const cleStatut = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
 function statutBibliothequeCanonique(v) {
   if (typeof v !== 'string' || !v.trim()) return v;
   const cle = cleStatut(v);
