@@ -369,6 +369,25 @@ function validateRow(row, config, lineNumber) {
 const FINANCES = ['devise_originale', 'prix_devise_originale', 'prix_cad', 'fonds_budgetaire'];
 const brouillon = row => /^saisie en cours/i.test(String(row['statut_bibliotheque'] ?? '').trim());
 
+// Valeurs exactes du menu « Statut de la demande » (frontend : STATUTS_BIBLIOTHEQUE_VALEURS).
+// Un statut saisi dans Excel avec une variante (« - A valider » au lieu de « – À valider »)
+// est ramené à la valeur du menu, sinon la fiche s'ouvre avec le menu vide.
+const STATUTS_BIBLIOTHEQUE = [
+  'Saisie en cours - En attente',
+  'Saisie en cours – À valider ou compléter',
+  'Saisie en cours – Annuler',
+  'Saisie en cours - Publication à paraître',
+  'À autoriser en bibliothèque',
+  'Soumettre aux ACQ',
+];
+const cleStatut = v => v.normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
+function statutBibliothequeCanonique(v) {
+  if (typeof v !== 'string' || !v.trim()) return v;
+  const cle = cleStatut(v);
+  return STATUTS_BIBLIOTHEQUE.find(s => cleStatut(s) === cle) ?? v.trim();
+}
+
 function regleFinances(exigees = () => true) {
   return row => {
     if (brouillon(row) || !exigees(row)) return null;
@@ -659,7 +678,7 @@ function buildBaseData(row, formulaireType) {
     creation_notice_dtdm:         parseBool(row['creation_notice_dtdm']),
     note_dtdm:                    row['note_dtdm']                   || null,
     note_interne_dtdm:            row['note_interne_dtdm']           || null,
-    statut_bibliotheque:          row['statut_bibliotheque']         || null,
+    statut_bibliotheque:          statutBibliothequeCanonique(row['statut_bibliotheque']) || null,
     statut_acq:                   row['statut_acq']                  || null,
     suivi_acq:                    row['suivi_acq']                   || null,
     note_acq:                     row['note_acq']                    || null,
