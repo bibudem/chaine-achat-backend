@@ -8,18 +8,14 @@ const { sqlNormalise: normSql, motifRecherche } = require('../util/recherche');
 console.log('🎯 Chargement du contrôleur items...');
 
 /** Suggestions de saisie (GET /items/suggestions) : pour chaque champ, les colonnes « table.colonne »
- *  dont on propose les valeurs ; une colonne absente de la base est ignorée.
- *  « recherche » sert aux barres de recherche (titre, éditeur, demandeur, auteur). */
-const AUTEUR = ['tbl_items.auteur', 'tbl_nouvel_achat_unique.auteur', 'tbl_suggestion_achat.auteur'];
+ *  dont on propose les valeurs ; une colonne absente de la base est ignorée. */
 const CHAMPS_SUGGESTIONS = {
   titre_document:           ['tbl_items.titre_document'],
   editeur:                  ['tbl_items.editeur'],
   description_plateforme:   ['tbl_items.description_plateforme'],
   localisation_emplacement: ['tbl_items.localisation_emplacement'],
   acq_responsable_nom:      ['tbl_items.acq_responsable_nom'],
-  demandeur:                ['tbl_items.demandeur'],
-  auteur:                   AUTEUR,
-  recherche:                ['tbl_items.titre_document', 'tbl_items.editeur', 'tbl_items.demandeur', ...AUTEUR],
+  auteur:                   ['tbl_items.auteur', 'tbl_nouvel_achat_unique.auteur', 'tbl_suggestion_achat.auteur'],
 };
 
 /** Connexion au pool, ou réponse 503 si la base est indisponible : sans ce try, l'erreur de
@@ -615,12 +611,12 @@ const itemsController = {
   },
 
   // ==================== SUGGESTIONS DE SAISIE ====================
-  // Valeurs déjà saisies dans les fiches pour un champ texte, les plus fréquentes d'abord
-  // (celles qui commencent par le terme en tête). Champs autorisés : CHAMPS_SUGGESTIONS.
+  // Valeurs déjà saisies pour un champ : d'abord celles qui commencent par le terme, puis les
+  // plus fréquentes.
   getSuggestions: async (req, res) => {
     const champ = String(req.query.champ ?? '');
     const terme = String(req.query.q ?? '').trim();
-    if (!Object.hasOwn(CHAMPS_SUGGESTIONS, champ) || terme.length < 2) {
+    if (!Object.prototype.hasOwnProperty.call(CHAMPS_SUGGESTIONS, champ) || terme.length < 2) {
       return res.json({ success: true, data: [] });
     }
     try {
