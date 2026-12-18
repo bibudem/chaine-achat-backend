@@ -7,6 +7,11 @@ const { sqlNormalise: normSql, motifRecherche } = require('../util/recherche');
 
 console.log('🎯 Chargement du contrôleur items...');
 
+/** Champs texte de tbl_items qui proposent les valeurs déjà saisies (GET /items/suggestions). */
+const CHAMPS_SUGGESTIONS = [
+  'titre_document', 'editeur', 'description_plateforme', 'localisation_emplacement', 'acq_responsable_nom',
+];
+
 /** Connexion au pool, ou réponse 503 si la base est indisponible : sans ce try, l'erreur de
  *  pool.connect() sortait du handler (promesse rejetée non gérée, requête sans réponse). */
 async function connecter(res) {
@@ -596,6 +601,36 @@ const itemsController = {
       res.status(500).json({ success: false, error: publicError(error) });
     } finally {
       client.release();
+    }
+  },
+
+  // ==================== SUGGESTIONS DE SAISIE ====================
+  // Valeurs déjà saisies dans les fiches pour un champ texte, les plus fréquentes d'abord
+  // (celles qui commencent par le terme en tête). Champs autorisés : CHAMPS_SUGGESTIONS.
+  getSuggestions: async (req, res) => {
+    const champ = String(req.query.champ ?? '');
+    const terme = String(req.query.q ?? '').trim();
+    if (!CHAMPS_SUGGESTIONS.includes(champ) || terme.length < 2) {
+      return res.json({ success: true, data: [] });
+    }
+    try {
+      if (!(await getTableColumns('tbl_items')).has(champ)) {
+        return res.json({ success: true, data: [] });
+      }
+      const col = normSql(champ);
+      const { rows } = await pool.query(
+        `SELECT btrim(${champ}) AS valeur
+           FROM tbl_items
+          WHERE ${col} LIKE $1 AND btrim(COALESCE(${champ}, '')) <> ''
+          GROUP BY btrim(${champ})
+          ORDER BY bool_or(${col} LIKE $2) DESC, COUNT(*) DESC, btrim(${champ})
+          LIMIT 10`,
+        [motifRecherche(terme), motifRecherche(terme).slice(1)]
+      );
+      return res.json({ success: true, data: rows.map(r => r.valeur) });
+    } catch (err) {
+      console.error('❌ GET /api/items/suggestions:', err);
+      return res.status(500).json({ success: false, error: publicError(err) });
     }
   },
 

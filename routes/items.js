@@ -73,6 +73,9 @@ router.get('/all', requirePersonnel, itemsController.getAllItems);
 // SEARCH - Rechercher des items
 router.get('/search', requirePersonnel, itemsController.searchItems);
 
+// Suggestions de saisie (valeurs déjà enregistrées) : ?champ=editeur&q=gal
+router.get('/suggestions', requirePersonnel, itemsController.getSuggestions);
+
 // FILTER BY TYPE - Filtrer par type de formulaire
 router.get('/type/:type', requirePersonnel, itemsController.getItemsByType);
 
