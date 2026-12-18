@@ -7,10 +7,20 @@ const { sqlNormalise: normSql, motifRecherche } = require('../util/recherche');
 
 console.log('🎯 Chargement du contrôleur items...');
 
-/** Champs texte de tbl_items qui proposent les valeurs déjà saisies (GET /items/suggestions). */
-const CHAMPS_SUGGESTIONS = [
-  'titre_document', 'editeur', 'description_plateforme', 'localisation_emplacement', 'acq_responsable_nom',
-];
+/** Suggestions de saisie (GET /items/suggestions) : pour chaque champ, les colonnes « table.colonne »
+ *  dont on propose les valeurs ; une colonne absente de la base est ignorée.
+ *  « recherche » sert aux barres de recherche (titre, éditeur, demandeur, auteur). */
+const AUTEUR = ['tbl_items.auteur', 'tbl_nouvel_achat_unique.auteur', 'tbl_suggestion_achat.auteur'];
+const CHAMPS_SUGGESTIONS = {
+  titre_document:           ['tbl_items.titre_document'],
+  editeur:                  ['tbl_items.editeur'],
+  description_plateforme:   ['tbl_items.description_plateforme'],
+  localisation_emplacement: ['tbl_items.localisation_emplacement'],
+  acq_responsable_nom:      ['tbl_items.acq_responsable_nom'],
+  demandeur:                ['tbl_items.demandeur'],
+  auteur:                   AUTEUR,
+  recherche:                ['tbl_items.titre_document', 'tbl_items.editeur', 'tbl_items.demandeur', ...AUTEUR],
+};
 
 /** Connexion au pool, ou réponse 503 si la base est indisponible : sans ce try, l'erreur de
  *  pool.connect() sortait du handler (promesse rejetée non gérée, requête sans réponse). */
@@ -610,20 +620,26 @@ const itemsController = {
   getSuggestions: async (req, res) => {
     const champ = String(req.query.champ ?? '');
     const terme = String(req.query.q ?? '').trim();
-    if (!CHAMPS_SUGGESTIONS.includes(champ) || terme.length < 2) {
+    if (!Object.hasOwn(CHAMPS_SUGGESTIONS, champ) || terme.length < 2) {
       return res.json({ success: true, data: [] });
     }
     try {
-      if (!(await getTableColumns('tbl_items')).has(champ)) {
-        return res.json({ success: true, data: [] });
+      const sources = [];
+      for (const source of CHAMPS_SUGGESTIONS[champ]) {
+        const [table, colonne] = source.split('.');
+        const colonnes = await getTableColumns(table).catch(() => new Set());
+        if (colonnes.has(colonne)) sources.push(`SELECT btrim(${colonne}) AS v FROM ${table}`);
       }
-      const col = normSql(champ);
+      if (!sources.length) return res.json({ success: true, data: [] });
+
+      const valeurs = sources.join(' UNION ALL ');
+      const col = normSql('v');
       const { rows } = await pool.query(
-        `SELECT btrim(${champ}) AS valeur
-           FROM tbl_items
-          WHERE ${col} LIKE $1 AND btrim(COALESCE(${champ}, '')) <> ''
-          GROUP BY btrim(${champ})
-          ORDER BY bool_or(${col} LIKE $2) DESC, COUNT(*) DESC, btrim(${champ})
+        `SELECT v AS valeur
+           FROM (${valeurs}) s
+          WHERE v <> '' AND ${col} LIKE $1
+          GROUP BY v
+          ORDER BY bool_or(${col} LIKE $2) DESC, COUNT(*) DESC, v
           LIMIT 10`,
         [motifRecherche(terme), motifRecherche(terme).slice(1)]
       );
