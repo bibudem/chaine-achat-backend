@@ -163,7 +163,11 @@ chaine-achat-backend/
 
 ## À propos
 
-**API Gestion d'Achats – Backend** – Version 1.0  
-Développée par Natalia Jabinschi  
+**API Gestion d'Achats – Backend** (version 1.0) · [Bibliothèques de l'Université de Montréal](https://bib.umontreal.ca)
 
-© 2026 Bibudem – Tous droits réservés
+- **Autrice** : Natalia Jabinschi
+- **Responsable** : équipe DRIN des Bibliothèques de l'Université de Montréal
+
+## Licence
+
+Distribué sous licence MIT. Voir le fichier [LICENSE](LICENSE).
